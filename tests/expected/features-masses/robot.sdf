@@ -1,0 +1,278 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<!-- Onshape document_id: 3da7edeeb70f989a5edba88b / version_id: 95d2a553bb22630430b1286f -->
+<sdf version="1.7">
+  <model name="test_export_features_masses_sd0">
+    <!-- Link mass_base -->
+    <link name="mass_base">
+      <inertial>
+        <pose>0 0 -0.01 0 0 0</pose>
+        <mass>0.7776</mass>
+        <inertia>
+          <ixx>0.00095904</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.00095904</iyy>
+          <iyz>0</iyz>
+          <izz>0.00186624</izz>
+        </inertia>
+      </inertial>
+      <pose>0 0 0 0 -0 0</pose>
+      <!-- Part mass_base -->
+      <visual name="mass_base_visual_mesh_1">
+        <pose relative_to="mass_base">0 0 0 0 -0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/mass_base.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.6 0.6 0.65098 1</ambient>
+          <diffuse>0.6 0.6 0.65098 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="mass_base_collision_mesh_2">
+        <pose relative_to="mass_base">0 0 0 0 -0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/mass_base.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Link material -->
+    <link name="material">
+      <inertial>
+        <pose>0 -0 0.02 0 0 0</pose>
+        <mass>0.1728</mass>
+        <inertia>
+          <ixx>4.608e-05</ixx>
+          <ixy>-0</ixy>
+          <ixz>0</ixz>
+          <iyy>4.608e-05</iyy>
+          <iyz>0</iyz>
+          <izz>4.608e-05</izz>
+        </inertia>
+      </inertial>
+      <pose relative_to="material">0 0 0 0 -0 0</pose>
+      <!-- Part material -->
+      <visual name="material_visual_mesh_1">
+        <pose relative_to="material">-0.0094578 0.13383 0 0 -0 2.7485</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/material.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.8 0.498039 0.2 1</ambient>
+          <diffuse>0.8 0.498039 0.2 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="material_collision_mesh_2">
+        <pose relative_to="material">-0.0094578 0.13383 0 0 -0 2.7485</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/material.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Joint from mass_base to material -->
+    <joint name="material" type="revolute">
+      <pose relative_to="mass_base">0 0 0 3.14159 -0 0</pose>
+      <parent>mass_base</parent>
+      <child>material</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <effort>10</effort>
+          <velocity>10</velocity>
+          <lower>-3.14159265359</lower>
+          <upper>3.14159265359</upper>
+        </limit>
+        <dynamics>
+          <friction>0.0</friction>
+          <damping>0.0</damping>
+        </dynamics>
+      </axis>
+    </joint>
+    <!-- Link no_material -->
+    <link name="no_material">
+      <inertial>
+        <pose>0 0 0 0 0 0</pose>
+        <mass>1e-09</mass>
+        <inertia>
+          <ixx>1e-09</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>1e-09</iyy>
+          <iyz>0</iyz>
+          <izz>1e-09</izz>
+        </inertia>
+      </inertial>
+      <pose relative_to="no_material">0 0 0 0 -0 0</pose>
+      <!-- Part no_material -->
+      <visual name="no_material_visual_mesh_1">
+        <pose relative_to="no_material">0.0459659 0.110847 0 0 -0 2.7485</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/no_material.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.8 0.2 0.2 1</ambient>
+          <diffuse>0.8 0.2 0.2 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="no_material_collision_mesh_2">
+        <pose relative_to="no_material">0.0459659 0.110847 0 0 -0 2.7485</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/no_material.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Joint from mass_base to no_material -->
+    <joint name="no_material" type="revolute">
+      <pose relative_to="mass_base">0 0 0 3.14159 -0 0</pose>
+      <parent>mass_base</parent>
+      <child>no_material</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <effort>10</effort>
+          <velocity>10</velocity>
+          <lower>-3.14159265359</lower>
+          <upper>3.14159265359</upper>
+        </limit>
+        <dynamics>
+          <friction>0.0</friction>
+          <damping>0.0</damping>
+        </dynamics>
+      </axis>
+    </joint>
+    <!-- Link override_mass -->
+    <link name="override_mass">
+      <inertial>
+        <pose>-0 -0 0.02 0 0 0</pose>
+        <mass>1.5</mass>
+        <inertia>
+          <ixx>0.0004</ixx>
+          <ixy>-0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.0004</iyy>
+          <iyz>0</iyz>
+          <izz>0.0004</izz>
+        </inertia>
+      </inertial>
+      <pose relative_to="override_mass">0 0 0 0 -0 0</pose>
+      <!-- Part override_mass -->
+      <visual name="override_mass_visual_mesh_1">
+        <pose relative_to="override_mass">0.10139 0.0878644 0 0 -0 2.7485</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/override_mass.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.2 0.4 0.8 1</ambient>
+          <diffuse>0.2 0.4 0.8 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="override_mass_collision_mesh_2">
+        <pose relative_to="override_mass">0.10139 0.0878644 0 0 -0 2.7485</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/override_mass.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Joint from mass_base to override_mass -->
+    <joint name="override_mass" type="revolute">
+      <pose relative_to="mass_base">0 0 0 3.14159 -0 0</pose>
+      <parent>mass_base</parent>
+      <child>override_mass</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <effort>10</effort>
+          <velocity>10</velocity>
+          <lower>-3.14159265359</lower>
+          <upper>3.14159265359</upper>
+        </limit>
+        <dynamics>
+          <friction>0.0</friction>
+          <damping>0.0</damping>
+        </dynamics>
+      </axis>
+    </joint>
+    <!-- Link material_override -->
+    <link name="material_override">
+      <inertial>
+        <pose>0 -0 0.02 0 0 0</pose>
+        <mass>2</mass>
+        <inertia>
+          <ixx>0.000533333</ixx>
+          <ixy>-0</ixy>
+          <ixz>0</ixz>
+          <iyy>0.000533333</iyy>
+          <iyz>0</iyz>
+          <izz>0.000533333</izz>
+        </inertia>
+      </inertial>
+      <pose relative_to="material_override">0 0 0 0 -0 0</pose>
+      <!-- Part material_override -->
+      <visual name="material_override_visual_mesh_1">
+        <pose relative_to="material_override">0.156813 0.0648815 0 0 -0 2.7485</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/material_override.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.298039 0.698039 0.298039 1</ambient>
+          <diffuse>0.298039 0.698039 0.298039 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="material_override_collision_mesh_2">
+        <pose relative_to="material_override">0.156813 0.0648815 0 0 -0 2.7485</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_features_masses_sd0/assets/material_override.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Joint from mass_base to material_override -->
+    <joint name="material_override" type="revolute">
+      <pose relative_to="mass_base">0 0 0 3.14159 -0 0</pose>
+      <parent>mass_base</parent>
+      <child>material_override</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <effort>10</effort>
+          <velocity>10</velocity>
+          <lower>-3.14159265359</lower>
+          <upper>3.14159265359</upper>
+        </limit>
+        <dynamics>
+          <friction>0.0</friction>
+          <damping>0.0</damping>
+        </dynamics>
+      </axis>
+    </joint>
+  </model>
+</sdf>

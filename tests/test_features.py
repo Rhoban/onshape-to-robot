@@ -206,3 +206,28 @@ def test_unknown_configuration_value(tmp_path):
             "urdf",
             configuration={"Size": "Small arm", "Limited": "maybe"},
         )
+
+
+# ------------------------------------------------------------------- masses
+def test_masses_and_overrides(tmp_path, capsys):
+    """
+    "masses" assembly (tests-v2), one link per part: Onshape reports the
+    overridden mass of a part, with or without material, as long as
+    useMassPropertyOverrides is requested (#212, #213); a part without
+    material and without override has no mass (and a warning)
+    """
+    path = export(tmp_path, "features-masses", "urdf")
+    masses = {
+        link.get("name"): float(link.find("inertial/mass").get("value"))
+        for link in ET.parse(path).getroot().findall("link")
+    }
+    assert masses == pytest.approx(
+        {
+            "mass_base": 0.7776,
+            "material": 0.1728,
+            "no_material": 1e-9,
+            "override_mass": 1.5,
+            "material_override": 2.0,
+        }
+    )
+    assert "part no_material <1> has no dynamics" in capsys.readouterr().out

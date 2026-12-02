@@ -45,6 +45,8 @@
     {"name": "features-configured-large", "document_id": "3da7edeeb70f989a5edba88b", "version_id": "cec8ddb1dda1f9c4a9676e77", "assembly": "configured", "config": {"configuration": {"Size": "Large arm", "Limited": true}},
      "description": "Same, other configuration (list parameter given by its label, boolean given as a JSON boolean)"},
     {"name": "features-configured-unlimited", "document_id": "3da7edeeb70f989a5edba88b", "version_id": "cec8ddb1dda1f9c4a9676e77", "assembly": "configured", "config": {"configuration": {"Size": "Small arm", "Limited": "false"}},
-     "description": "Same, with the limits of the elbow disabled by the configuration"}
+     "description": "Same, with the limits of the elbow disabled by the configuration"},
+    {"name": "features-masses", "document_id": "3da7edeeb70f989a5edba88b", "version_id": "95d2a553bb22630430b1286f", "assembly": "masses",
+     "description": "Built for the tests (tests-v2): parts with and without material, with an overridden mass (#212, #213)"}
   ]
 }
