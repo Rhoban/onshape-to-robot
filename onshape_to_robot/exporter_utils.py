@@ -1,3 +1,4 @@
+from __future__ import annotations
 import math
 import numpy as np
 from xml.sax.saxutils import escape
@@ -17,6 +18,23 @@ def xml_comment_escape(text: str) -> str:
     while "--" in text:
         text = text.replace("--", "- -")
     return text
+
+
+def geom_property_elements(properties: dict | list, output_format: str) -> str:
+    """
+    geom_properties of a geometry as XML elements (URDF and SDF). A None value
+    (null in config.json) adds nothing.
+    """
+    if isinstance(properties, list):
+        raise Exception(
+            f"geom_properties: lists (one geometry per entry) are only supported "
+            f"by the MuJoCo export, not by {output_format}"
+        )
+    return "".join(
+        f"<{key}>{xml_escape(str(value))}</{key}>"
+        for key, value in properties.items()
+        if value is not None
+    )
 
 
 def rotation_matrix_to_rpy(R):

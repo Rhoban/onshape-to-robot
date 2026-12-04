@@ -55,12 +55,34 @@ Here is an example of complete ``config.json`` file, with details below:
 
         // Override geometry properties (default: {})
         "geom_properties": {
-            // Set properties for specific links using pattern matching
+            // Replace mesh collision with capsule geometry at body origin
             "foot": {
                 "collision": {
-                    "name": "left_foot_collision",
+                    "type": "capsule",
+                    "size": "0.005",
+                    "fromto": "0 0 -0.01 0 0 0.01",
+                    "pos": null,
+                    "quat": null,
                     "friction": "1.2 0.005 0.0001"
                 }
+            },
+            // Multiple colliders - approximate complex shape with primitives
+            "foot_2": {
+                "collision": [
+                    {
+                        "type": "capsule",
+                        "size": "0.005",
+                        "fromto": "0 0 -0.01 0 0 0",
+                        "pos": null,
+                        "quat": null
+                    },
+                    {
+                        "type": "sphere",
+                        "size": "0.008",
+                        "pos": "0 0 0.01",
+                        "quat": null
+                    }
+                ]
             },
             // Wildcard patterns are supported
             "leg_*": {
@@ -117,8 +139,11 @@ Properties can be specified separately for ``visual`` and ``collision`` geometri
 
 Wildcard patterns (``*``, ``?``, ``[seq]``) are supported for matching part names. When multiple patterns match, properties are merged in order with later matches overriding earlier ones.
 
-All properties are added as XML attributes to the ``<geom ...>`` tag. Common MuJoCo geom attributes include:
+The properties are written as attributes of the ``<geom ...>`` tag, and **override the attributes produced by onshape-to-robot**, including ``type``, ``pos`` and ``quat``. Setting a property to ``null`` removes the attribute. Common MuJoCo geom attributes include:
 
+* ``type``: geometry type, to replace a mesh with a primitive (``"capsule"``, ``"box"``, ``"sphere"``, ``"cylinder"``...). The ``mesh`` attribute is then removed, and a mesh that is no longer used is not added to the assets
+* ``size``: size of the primitive (e.g. ``"0.005"`` for the radius of a capsule defined with ``fromto``)
+* ``pos`` and ``quat``: by default, the pose of the part in the body
 * ``name``: Override the geometry name
 * ``friction``: Friction coefficients (e.g., ``"1.2 0.005 0.0001"``)
 * ``solimp``: Solver impedance parameters (e.g., ``"0.9 0.95 0.001"``)
@@ -126,6 +151,16 @@ All properties are added as XML attributes to the ``<geom ...>`` tag. Common MuJ
 * ``contype``: Contact type bitmask (e.g., ``"1"``)
 * ``conaffinity``: Contact affinity bitmask (e.g., ``"1"``)
 * ``rgba``: Color and transparency (e.g., ``"1 0 0 1"``)
+
+.. note::
+
+    The ``pos`` and ``quat`` attributes of a part are kept unless they are overridden: a primitive is then placed in the frame of the part. To place it in the frame of the body, set ``pos`` and ``quat`` (or remove them with ``null`` and use ``fromto``), as in the ``foot`` example above.
+
+**Several geometries:** the properties can also be a list, with a ``<geom>`` for each entry, e.g. to approximate a part with several primitives (``foot_2`` example above). The properties of the other matching patterns (dicts) are merged into each entry, whether they come before or after the list, so that ``"*": {"collision": {"friction": "0.8"}}`` also applies to them. A list from a later pattern replaces a previous list.
+
+.. note::
+
+    Lists are only supported by the MuJoCo export: the URDF and SDF exports fail with an explicit message.
 
 ``equalities`` *(default: {})*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

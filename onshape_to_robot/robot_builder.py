@@ -24,6 +24,36 @@ def get_joint_properties(config: Config, joint_name: str) -> dict:
     return properties
 
 
+def merge_geom_properties(current: dict | list, new: dict | list) -> dict | list:
+    """
+    Merges the geom_properties of a matching pattern into the current ones.
+    Properties are either a dict, or a list of dicts (one geometry per entry,
+    MuJoCo only). A dict is merged into the current properties (into each
+    entry of a list), and a list replaces them, its entries being merged into
+    the current dict properties (e.g. coming from a "*" pattern).
+    """
+    for properties in new if isinstance(new, list) else [new]:
+        if not isinstance(properties, dict):
+            raise Exception(
+                f"geom_properties: expected a dict or a list of dicts, got {properties!r}"
+            )
+
+    if isinstance(new, list):
+        if isinstance(current, list):
+            return [dict(entry) for entry in new]
+        return [{**current, **entry} for entry in new]
+    elif isinstance(current, list):
+        return [{**entry, **new} for entry in current]
+    else:
+        return {**current, **new}
+
+
+def copy_geom_properties(properties: dict | list) -> dict | list:
+    if isinstance(properties, list):
+        return [dict(entry) for entry in properties]
+    return dict(properties)
+
+
 def get_geom_properties(config: Config, part_name: str) -> tuple:
     """
     (visual, collision) properties of the meshes of a part, from the
@@ -37,19 +67,23 @@ def get_geom_properties(config: Config, part_name: str) -> tuple:
             pattern_props = config.geom_properties[pattern]
 
             # Check for nested visual/collision structure
-            if "visual" in pattern_props or "collision" in pattern_props:
-                visual_properties = {
-                    **visual_properties,
-                    **pattern_props.get("visual", {}),
-                }
-                collision_properties = {
-                    **collision_properties,
-                    **pattern_props.get("collision", {}),
-                }
+            if isinstance(pattern_props, dict) and (
+                "visual" in pattern_props or "collision" in pattern_props
+            ):
+                visual_properties = merge_geom_properties(
+                    visual_properties, pattern_props.get("visual", {})
+                )
+                collision_properties = merge_geom_properties(
+                    collision_properties, pattern_props.get("collision", {})
+                )
             else:
                 # Apply to both if not nested
-                visual_properties = {**visual_properties, **pattern_props}
-                collision_properties = {**collision_properties, **pattern_props}
+                visual_properties = merge_geom_properties(
+                    visual_properties, pattern_props
+                )
+                collision_properties = merge_geom_properties(
+                    collision_properties, pattern_props
+                )
 
     return visual_properties, collision_properties
 
@@ -71,8 +105,8 @@ def apply_properties(robot: Robot, config: Config):
                 config, part.name
             )
             for mesh in part.meshes:
-                mesh.visual_properties = dict(visual_properties)
-                mesh.collision_properties = dict(collision_properties)
+                mesh.visual_properties = copy_geom_properties(visual_properties)
+                mesh.collision_properties = copy_geom_properties(collision_properties)
 
 
 class RobotBuilder:
@@ -446,8 +480,8 @@ class RobotBuilder:
             self.config, unique_part_name
         )
         for mesh in meshes:
-            mesh.visual_properties = dict(visual_properties)
-            mesh.collision_properties = dict(collision_properties)
+            mesh.visual_properties = copy_geom_properties(visual_properties)
+            mesh.collision_properties = copy_geom_properties(collision_properties)
 
         part = Part(
             unique_part_name,

@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from helpers import load_mujoco, make_config, part, run_cli, write_stl
+from helpers import load_mujoco, make_config, part, run_cli, two_links, write_stl
 
 from onshape_to_robot.robot import Joint, Link, Robot
 
@@ -426,6 +426,165 @@ def test_several_assemblies_without_assembly_name(tmp_path):
 def test_unknown_assembly_name(tmp_path):
     with pytest.raises(Exception, match="Unable to find required assembly"):
         export(tmp_path, "subasm-robot", "urdf", assembly_name="no such assembly")
+
+
+# ------------------------------------------------------------------- geom_properties
+def part_geoms(path: Path, part: str) -> list:
+    """Attributes of the MuJoCo geoms of a part"""
+    text = re.search(
+        rf"<!-- Part {part} -->(.*?)(?=<!--|</body>|<body)", path.read_text(), re.S
+    ).group(1)
+    return [ET.fromstring(geom).attrib for geom in re.findall(r"<geom [^>]*/>", text)]
+
+
+def assets(path: Path, tag: str) -> list:
+    root = ET.parse(path).getroot()
+    return [node.attrib for node in root.find("asset").iter(tag)]
+
+
+@pytest.mark.parametrize("output_format", ["urdf", "sdf", "mujoco"])
+def test_geom_properties(tmp_path, output_format):
+    properties = {"body": {"collision": {"friction": "0.8"}}}
+    path = export(tmp_path, "quadruped", output_format, geom_properties=properties)
+    if output_format == "mujoco":
+        geoms = part_geoms(path, "body")
+        assert [g.get("friction") for g in geoms] == [None, "0.8"]
+        load_mujoco(path)
+    else:
+        root = ET.parse(path).getroot()
+        assert len(root.findall(".//collision/friction")) == 1
+
+
+def test_geom_properties_override_type(tmp_path):
+    """
+    A mesh collision replaced with a capsule at the origin of the body: the
+    type is overridden, and pos and quat are removed with null
+    """
+    collision = {
+        "type": "capsule",
+        "size": "0.01",
+        "fromto": "0 0 0 0 0 0.02",
+        "pos": None,
+        "quat": None,
+    }
+    properties = {"body": {"collision": collision}}
+    path = export(tmp_path, "quadruped", "mujoco", geom_properties=properties)
+    visual, capsule = part_geoms(path, "body")
+    assert visual["type"] == "mesh" and visual["mesh"] == "body"
+    assert capsule == {
+        "type": "capsule",
+        "class": "collision",
+        "material": "body_material",
+        "size": "0.01",
+        "fromto": "0 0 0 0 0 0.02",
+    }
+    load_mujoco(path)
+
+
+def test_geom_properties_replace_both_geometries(tmp_path):
+    """Without visual/collision, the properties apply to both geoms; a mesh
+    that is no longer used is not in the assets"""
+    properties = {"body*": {"type": "box", "size": "0.05 0.05 0.01"}}
+    path = export(tmp_path, "quadruped", "mujoco", geom_properties=properties)
+    for part in ["body", "body_2"]:
+        geoms = part_geoms(path, part)
+        assert [(g["class"], g["type"]) for g in geoms] == [
+            ("visual", "box"),
+            ("collision", "box"),
+        ]
+        assert all("mesh" not in g and "pos" in g for g in geoms)
+    assert "body.stl" not in [mesh["file"] for mesh in assets(path, "mesh")]
+    assert "body_material" in [m["name"] for m in assets(path, "material")]
+    load_mujoco(path)
+
+
+def test_geom_properties_list(tmp_path):
+    """
+    A list adds a geom per entry. Dicts of other patterns are merged into its
+    entries, whether they come before or after it
+    """
+    properties = {
+        "*": {"collision": {"friction": "0.5"}},
+        "body": {
+            "collision": [
+                {"type": "sphere", "size": "0.02", "pos": "0 0 0.01", "quat": None},
+                {"type": "box", "size": "0.03 0.03 0.01"},
+                {},
+            ]
+        },
+        "bod?": {"collision": {"condim": "4"}},
+    }
+    path = export(tmp_path, "quadruped", "mujoco", geom_properties=properties)
+    visual, sphere, box, mesh = part_geoms(path, "body")
+    assert visual["type"] == "mesh" and "friction" not in visual
+    assert {k: sphere[k] for k in ["type", "size", "pos"]} == {
+        "type": "sphere",
+        "size": "0.02",
+        "pos": "0 0 0.01",
+    }
+    assert "quat" not in sphere and "pos" in box and "quat" in box
+    assert box["type"] == "box" and mesh["type"] == "mesh" and mesh["mesh"] == "body"
+    for geom in (sphere, box, mesh):
+        assert geom["friction"] == "0.5" and geom["condim"] == "4"
+    # Other parts are not affected
+    assert [g["type"] for g in part_geoms(path, "body_2")] == ["mesh", "mesh"]
+    load_mujoco(path)
+
+
+def test_geom_properties_list_with_convert(tmp_path):
+    directory = tmp_path / "quadruped"
+    run_cli("quadruped", directory, {"output_format": "mujoco"}, "--retrieve")
+    properties = {"body": {"collision": [{"type": "sphere", "size": "0.02"}] * 2}}
+    entries = {"output_format": "mujoco", "geom_properties": properties}
+    run_cli("quadruped", directory, entries, "--convert")
+    types = [g["type"] for g in part_geoms(directory / "robot.xml", "body")]
+    assert types == ["mesh", "sphere", "sphere"]
+
+
+@pytest.mark.parametrize("output_format", ["urdf", "sdf"])
+def test_geom_properties_list_in_urdf_and_sdf(tmp_path, output_format):
+    properties = {"body": {"collision": [{"friction": "0.8"}]}}
+    with pytest.raises(Exception, match="only supported by the MuJoCo export"):
+        export(tmp_path, "quadruped", output_format, geom_properties=properties)
+
+
+def test_geom_properties_null_in_urdf(tmp_path):
+    properties = {"body": {"collision": {"friction": "0.8", "mu2": None}}}
+    root = urdf(export(tmp_path, "quadruped", "urdf", geom_properties=properties))
+    assert len(root.findall(".//collision/friction")) == 1
+    assert root.find(".//mu2") is None
+
+
+def test_geom_properties_invalid(tmp_path):
+    with pytest.raises(Exception, match="expected a dict or a list of dicts"):
+        export(
+            tmp_path,
+            "quadruped",
+            "mujoco",
+            geom_properties={"body": {"collision": ["friction"]}},
+        )
+
+
+def test_geom_properties_pure_shapes(tmp_path):
+    """The attributes of pure shapes (e.g. from OpenSCAD) can be overridden too"""
+    from onshape_to_robot.exporter_mujoco import ExporterMuJoCo
+    from onshape_to_robot.geometry import Box
+
+    config = make_config(tmp_path, output_format="mujoco")
+    robot = two_links(Joint.REVOLUTE, limits=(-1, 1))
+    box = Box(np.eye(4), np.array([0.1, 0.2, 0.3]), np.array([1, 0, 0, 1]))
+    box.collision_properties = [{"type": "sphere", "size": "0.05", "quat": None}, {}]
+    robot.links[0].parts = [part("p", shapes=[box])]
+    geoms = re.findall(r"<geom [^>]*/>", ExporterMuJoCo(config).build(robot))
+    # Geoms of the part (the ones of the <default> section have no class)
+    attributes = [ET.fromstring(geom).attrib for geom in geoms]
+    attributes = [geom for geom in attributes if "class" in geom]
+    assert [(g["class"], g["type"], g["size"]) for g in attributes] == [
+        ("visual", "box", "0.05 0.1 0.15"),
+        ("collision", "sphere", "0.05"),
+        ("collision", "box", "0.05 0.1 0.15"),
+    ]
+    assert "quat" not in attributes[1] and "quat" in attributes[2]
 
 
 # ------------------------------------------------------------------- mesh format
