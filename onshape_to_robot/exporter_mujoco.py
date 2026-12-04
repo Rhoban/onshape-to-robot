@@ -239,6 +239,32 @@ class ExporterMuJoCo(Exporter):
         diagonal = ["%.17g" % (value + delta) for value in written[:3]]
         return " ".join(diagonal + ["%g" % value for value in values[3:]])
 
+    def geom_properties_list(self, properties: dict | list) -> list:
+        """
+        geom_properties of a geometry, as a list: a geom is added for each
+        entry (a single one for a dict)
+        """
+        return properties if isinstance(properties, list) else [properties]
+
+    def append_geom(self, attributes: dict, properties: dict) -> dict:
+        """
+        Adds a geom node, and returns its attributes. The properties (from
+        geom_properties) override the attributes, and a None value (null in
+        config.json) removes one.
+        """
+        attributes = {
+            key: value
+            for key, value in {**attributes, **properties}.items()
+            if value is not None
+        }
+        geom = "<geom "
+        for key, value in attributes.items():
+            geom += f'{key}="{xml_escape(str(value))}" '
+        geom += " />"
+        self.append(geom)
+
+        return attributes
+
     def add_mesh(self, part: Part, class_: str, T_world_link: np.ndarray, mesh: Mesh):
         """
         Add a mesh node (e.g. STL) to the MuJoCo file
@@ -251,26 +277,28 @@ class ExporterMuJoCo(Exporter):
         # Relative frame
         T_link_part = np.linalg.inv(T_world_link) @ part.T_world_part
 
-        # Adding the geom node
-        geom = f'<geom type="mesh" class="{class_}" '
-        geom += self.pos_quat(T_link_part) + " "
-        geom += f'mesh="{xml_escape(mesh_file_no_ext)}" '
-        geom += f'material="{xml_escape(material_name)}" '
-
         # Apply properties based on class (visual or collision)
         properties = mesh.visual_properties if class_ == "visual" else mesh.collision_properties
-        for key, value in properties.items():
-            geom += f'{key}="{xml_escape(str(value))}" '
+        for entry in self.geom_properties_list(properties):
+            attributes = {
+                "type": "mesh",
+                "class": class_,
+                **self.pos_quat_attributes(T_link_part),
+                "mesh": mesh_file_no_ext,
+                "material": material_name,
+            }
+            if entry.get("type", "mesh") != "mesh":
+                # The mesh is replaced with another geometry type
+                del attributes["mesh"]
+            geom = self.append_geom(attributes, entry)
 
-        geom += " />"
-
-        # Adding the mesh and material to appear in the assets section
-        self.meshes.append(mesh_file)
-        if getattr(mesh, "surface", False):
-            self.shell_meshes.add(mesh_file)
-        self.materials[material_name] = mesh.color
-
-        self.append(geom)
+            # Adding the mesh and material to appear in the assets section
+            if geom.get("type") == "mesh" and geom.get("mesh") == mesh_file_no_ext:
+                self.meshes.append(mesh_file)
+                if getattr(mesh, "surface", False):
+                    self.shell_meshes.add(mesh_file)
+            if geom.get("material") == material_name:
+                self.materials[material_name] = mesh.color
 
     def add_shape(
         self, part: Part, class_: str, T_world_link: np.ndarray, shape: Shape
@@ -278,35 +306,35 @@ class ExporterMuJoCo(Exporter):
         """
         Add pure shape geometry.
         """
-        geom = f'<geom class="{class_}" '
-
         T_link_shape = (
             np.linalg.inv(T_world_link) @ part.T_world_part @ shape.T_part_shape
         )
-        geom += self.pos_quat(T_link_shape) + " "
+        attributes = {"class": class_, **self.pos_quat_attributes(T_link_shape)}
 
         if isinstance(shape, Box):
-            geom += 'type="box" size="%g %g %g" ' % self.config.round(tuple(shape.size / 2))
+            attributes["type"] = "box"
+            attributes["size"] = "%g %g %g" % self.config.round(tuple(shape.size / 2))
         elif isinstance(shape, Cylinder):
-            geom += 'type="cylinder" size="%g %g" ' % (
+            attributes["type"] = "cylinder"
+            attributes["size"] = "%g %g" % (
                 self.config.round(shape.radius),
                 self.config.round(shape.length / 2),
             )
         elif isinstance(shape, Sphere):
-            geom += 'type="sphere" size="%g" ' % self.config.round(shape.radius)
+            attributes["type"] = "sphere"
+            attributes["size"] = "%g" % self.config.round(shape.radius)
 
+        material_name = None
         if class_ == "visual":
             material_name = f"{part.name}_material"
-            self.materials[material_name] = shape.color
-            geom += f'material="{xml_escape(material_name)}" '
+            attributes["material"] = material_name
 
         # Apply properties based on class (visual or collision)
         properties = shape.visual_properties if class_ == "visual" else shape.collision_properties
-        for key, value in properties.items():
-            geom += f'{key}="{xml_escape(str(value))}" '
-
-        geom += " />"
-        self.append(geom)
+        for entry in self.geom_properties_list(properties):
+            geom = self.append_geom(attributes, entry)
+            if material_name is not None and geom.get("material") == material_name:
+                self.materials[material_name] = shape.color
 
     def add_geometries(self, part: Part, T_world_link: np.ndarray):
         """
@@ -432,6 +460,18 @@ class ExporterMuJoCo(Exporter):
         xml = 'pos="%g %g %g" quat="%g %g %g %g"' % self.config.round((*pos, *quat))
 
         return xml
+
+    def pos_quat_attributes(self, matrix: np.ndarray) -> dict:
+        """
+        Turn a transformation matrix into pos and quat attributes
+        """
+        pos = matrix[:3, 3]
+        quat = mat2quat(matrix[:3, :3])
+        values = self.config.round((*pos, *quat))
+        return {
+            "pos": "%g %g %g" % values[:3],
+            "quat": "%g %g %g %g" % values[3:],
+        }
 
     def write_xml(self, robot: Robot, filename: str) -> str:
         super().write_xml(robot, filename)

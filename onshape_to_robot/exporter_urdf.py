@@ -6,7 +6,12 @@ from .robot import Robot, Link, Part, Joint
 from .config import Config
 from .geometry import Box, Cylinder, Sphere, Shape, Mesh
 from .exporter import Exporter
-from .exporter_utils import xml_escape, xml_comment_escape, rotation_matrix_to_rpy
+from .exporter_utils import (
+    xml_escape,
+    xml_comment_escape,
+    rotation_matrix_to_rpy,
+    geom_property_elements,
+)
 
 
 class ExporterURDF(Exporter):
@@ -140,8 +145,7 @@ class ExporterURDF(Exporter):
 
         # Apply properties based on node type (visual or collision)
         properties = mesh.visual_properties if node == "visual" else mesh.collision_properties
-        for key, value in properties.items():
-            self.append(f'<{key}>{xml_escape(str(value))}</{key}>')
+        self.append(geom_property_elements(properties, "URDF"))
 
         self.append(f"</{node}>")
 
@@ -183,8 +187,7 @@ class ExporterURDF(Exporter):
 
         # Apply properties based on node type (visual or collision)
         properties = shape.visual_properties if node == "visual" else shape.collision_properties
-        for key, value in properties.items():
-            self.append(f'<{key}>{xml_escape(str(value))}</{key}>')
+        self.append(geom_property_elements(properties, "URDF"))
 
         self.append(f"</{node}>")
 

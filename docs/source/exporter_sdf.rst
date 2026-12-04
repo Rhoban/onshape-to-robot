@@ -90,7 +90,7 @@ Properties can be specified separately for ``visual`` and ``collision`` geometri
 
 Wildcard patterns (``*``, ``?``, ``[seq]``) are supported for matching part names. When multiple patterns match, properties are merged in order with later matches overriding earlier ones.
 
-All properties are added as nested XML elements within the ``<visual>`` or ``<collision>`` tags. Common SDF geometry properties include:
+All properties are added as nested XML elements within the ``<visual>`` or ``<collision>`` tags. A property set to ``null`` adds no element (e.g. to cancel, for some parts, a property set with a wildcard pattern). Common SDF geometry properties include:
 
 * ``mu``, ``mu2``: Friction coefficients for collision geometries
 * ``bounce``: Restitution coefficient for collision geometries
