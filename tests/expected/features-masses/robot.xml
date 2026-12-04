@@ -1,0 +1,83 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<!-- Onshape document_id: 3da7edeeb70f989a5edba88b / version_id: 95d2a553bb22630430b1286f -->
+<mujoco model="test_export_features_masses_mu0">
+  <compiler angle="radian" meshdir="assets" autolimits="true"/>
+  <default>
+    <default class="test_export_features_masses_mu0">
+      <joint frictionloss="0.1" armature="0.005"/>
+      <position kp="50" dampratio="1"/>
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="2"/>
+      </default>
+      <default class="collision">
+        <geom group="3"/>
+      </default>
+    </default>
+  </default>
+  <worldbody>
+    <!-- Link mass_base -->
+    <body name="mass_base" pos="0 0 0" quat="1 0 0 0" childclass="test_export_features_masses_mu0">
+      <freejoint name="mass_base_freejoint"/>
+      <inertial pos="0 0 -0.01" mass="0.7776" fullinertia="0.00095904 0.00095904 0.00186624 0 0 0"/>
+      <!-- Part mass_base -->
+      <geom type="mesh" class="visual" pos="0 0 0" quat="1 0 0 0" mesh="mass_base" material="mass_base_material"/>
+      <geom type="mesh" class="collision" pos="0 0 0" quat="1 0 0 0" mesh="mass_base" material="mass_base_material"/>
+      <!-- Link material -->
+      <body name="material" pos="0 0 0" quat="0 1 0 0">
+        <!-- Joint from mass_base to material -->
+        <joint axis="0 0 1" name="material" type="hinge"/>
+        <inertial pos="0 -0 0.02" mass="0.1728" fullinertia="4.608e-05 4.608e-05 4.608e-05 -0 0 0"/>
+        <!-- Part material -->
+        <geom type="mesh" class="visual" pos="-0.0094578 0.13383 0" quat="0.195284 0 0 0.980747" mesh="material" material="material_material"/>
+        <geom type="mesh" class="collision" pos="-0.0094578 0.13383 0" quat="0.195284 0 0 0.980747" mesh="material" material="material_material"/>
+      </body>
+      <!-- Link no_material -->
+      <body name="no_material" pos="0 0 0" quat="0 1 0 0">
+        <!-- Joint from mass_base to no_material -->
+        <joint axis="0 0 1" name="no_material" type="hinge"/>
+        <inertial pos="0 0 0" mass="1e-09" fullinertia="1e-09 1e-09 1e-09 0 0 0"/>
+        <!-- Part no_material -->
+        <geom type="mesh" class="visual" pos="0.0459659 0.110847 0" quat="0.195284 0 0 0.980747" mesh="no_material" material="no_material_material"/>
+        <geom type="mesh" class="collision" pos="0.0459659 0.110847 0" quat="0.195284 0 0 0.980747" mesh="no_material" material="no_material_material"/>
+      </body>
+      <!-- Link override_mass -->
+      <body name="override_mass" pos="0 0 0" quat="0 1 0 0">
+        <!-- Joint from mass_base to override_mass -->
+        <joint axis="0 0 1" name="override_mass" type="hinge"/>
+        <inertial pos="-0 -0 0.02" mass="1.5" fullinertia="0.0004 0.0004 0.0004 -0 0 0"/>
+        <!-- Part override_mass -->
+        <geom type="mesh" class="visual" pos="0.10139 0.0878644 0" quat="0.195284 0 0 0.980747" mesh="override_mass" material="override_mass_material"/>
+        <geom type="mesh" class="collision" pos="0.10139 0.0878644 0" quat="0.195284 0 0 0.980747" mesh="override_mass" material="override_mass_material"/>
+      </body>
+      <!-- Link material_override -->
+      <body name="material_override" pos="0 0 0" quat="0 1 0 0">
+        <!-- Joint from mass_base to material_override -->
+        <joint axis="0 0 1" name="material_override" type="hinge"/>
+        <inertial pos="0 -0 0.02" mass="2" fullinertia="0.000533333 0.000533333 0.000533333 -0 0 0"/>
+        <!-- Part material_override -->
+        <geom type="mesh" class="visual" pos="0.156813 0.0648815 0" quat="0.195284 0 0 0.980747" mesh="material_override" material="material_override_material"/>
+        <geom type="mesh" class="collision" pos="0.156813 0.0648815 0" quat="0.195284 0 0 0.980747" mesh="material_override" material="material_override_material"/>
+      </body>
+    </body>
+  </worldbody>
+  <asset>
+    <mesh file="mass_base.stl"/>
+    <mesh file="material.stl"/>
+    <mesh file="no_material.stl"/>
+    <mesh file="override_mass.stl"/>
+    <mesh file="material_override.stl"/>
+    <material name="mass_base_material" rgba="0.6 0.6 0.65098 1"/>
+    <material name="material_material" rgba="0.8 0.498039 0.2 1"/>
+    <material name="no_material_material" rgba="0.8 0.2 0.2 1"/>
+    <material name="override_mass_material" rgba="0.2 0.4 0.8 1"/>
+    <material name="material_override_material" rgba="0.298039 0.698039 0.298039 1"/>
+  </asset>
+  <actuator>
+    <position class="test_export_features_masses_mu0" name="material" joint="material"/>
+    <position class="test_export_features_masses_mu0" name="no_material" joint="no_material"/>
+    <position class="test_export_features_masses_mu0" name="override_mass" joint="override_mass"/>
+    <position class="test_export_features_masses_mu0" name="material_override" joint="material_override"/>
+  </actuator>
+  <equality/>
+</mujoco>

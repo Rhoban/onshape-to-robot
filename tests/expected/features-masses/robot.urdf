@@ -1,0 +1,157 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<!-- Onshape document_id: 3da7edeeb70f989a5edba88b / version_id: 95d2a553bb22630430b1286f -->
+<robot name="test_export_features_masses_ur0">
+  <!-- Link mass_base -->
+  <link name="mass_base">
+    <inertial>
+      <origin xyz="0 0 -0.01" rpy="0 0 0"/>
+      <mass value="0.7776"/>
+      <inertia ixx="0.00095904" ixy="0" ixz="0" iyy="0.00095904" iyz="0" izz="0.00186624"/>
+    </inertial>
+    <!-- Part mass_base -->
+    <visual>
+      <origin xyz="0 0 0" rpy="0 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/mass_base.stl"/>
+      </geometry>
+      <material name="mass_base_material">
+        <color rgba="0.6 0.6 0.65098 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/mass_base.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link material -->
+  <link name="material">
+    <inertial>
+      <origin xyz="0 -0 0.02" rpy="0 0 0"/>
+      <mass value="0.1728"/>
+      <inertia ixx="4.608e-05" ixy="-0" ixz="0" iyy="4.608e-05" iyz="0" izz="4.608e-05"/>
+    </inertial>
+    <!-- Part material -->
+    <visual>
+      <origin xyz="-0.0094578 0.13383 0" rpy="0 -0 2.7485"/>
+      <geometry>
+        <mesh filename="package://assets/material.stl"/>
+      </geometry>
+      <material name="material_material">
+        <color rgba="0.8 0.498039 0.2 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0094578 0.13383 0" rpy="0 -0 2.7485"/>
+      <geometry>
+        <mesh filename="package://assets/material.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from mass_base to material -->
+  <joint name="material" type="revolute">
+    <origin xyz="0 0 0" rpy="3.14159 -0 0"/>
+    <parent link="mass_base"/>
+    <child link="material"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.14159265359" upper="3.14159265359"/>
+  </joint>
+  <!-- Link no_material -->
+  <link name="no_material">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-09"/>
+      <inertia ixx="1e-09" ixy="0" ixz="0" iyy="1e-09" iyz="0" izz="1e-09"/>
+    </inertial>
+    <!-- Part no_material -->
+    <visual>
+      <origin xyz="0.0459659 0.110847 0" rpy="0 -0 2.7485"/>
+      <geometry>
+        <mesh filename="package://assets/no_material.stl"/>
+      </geometry>
+      <material name="no_material_material">
+        <color rgba="0.8 0.2 0.2 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.0459659 0.110847 0" rpy="0 -0 2.7485"/>
+      <geometry>
+        <mesh filename="package://assets/no_material.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from mass_base to no_material -->
+  <joint name="no_material" type="revolute">
+    <origin xyz="0 0 0" rpy="3.14159 -0 0"/>
+    <parent link="mass_base"/>
+    <child link="no_material"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.14159265359" upper="3.14159265359"/>
+  </joint>
+  <!-- Link override_mass -->
+  <link name="override_mass">
+    <inertial>
+      <origin xyz="-0 -0 0.02" rpy="0 0 0"/>
+      <mass value="1.5"/>
+      <inertia ixx="0.0004" ixy="-0" ixz="0" iyy="0.0004" iyz="0" izz="0.0004"/>
+    </inertial>
+    <!-- Part override_mass -->
+    <visual>
+      <origin xyz="0.10139 0.0878644 0" rpy="0 -0 2.7485"/>
+      <geometry>
+        <mesh filename="package://assets/override_mass.stl"/>
+      </geometry>
+      <material name="override_mass_material">
+        <color rgba="0.2 0.4 0.8 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.10139 0.0878644 0" rpy="0 -0 2.7485"/>
+      <geometry>
+        <mesh filename="package://assets/override_mass.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from mass_base to override_mass -->
+  <joint name="override_mass" type="revolute">
+    <origin xyz="0 0 0" rpy="3.14159 -0 0"/>
+    <parent link="mass_base"/>
+    <child link="override_mass"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.14159265359" upper="3.14159265359"/>
+  </joint>
+  <!-- Link material_override -->
+  <link name="material_override">
+    <inertial>
+      <origin xyz="0 -0 0.02" rpy="0 0 0"/>
+      <mass value="2"/>
+      <inertia ixx="0.000533333" ixy="-0" ixz="0" iyy="0.000533333" iyz="0" izz="0.000533333"/>
+    </inertial>
+    <!-- Part material_override -->
+    <visual>
+      <origin xyz="0.156813 0.0648815 0" rpy="0 -0 2.7485"/>
+      <geometry>
+        <mesh filename="package://assets/material_override.stl"/>
+      </geometry>
+      <material name="material_override_material">
+        <color rgba="0.298039 0.698039 0.298039 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0.156813 0.0648815 0" rpy="0 -0 2.7485"/>
+      <geometry>
+        <mesh filename="package://assets/material_override.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from mass_base to material_override -->
+  <joint name="material_override" type="revolute">
+    <origin xyz="0 0 0" rpy="3.14159 -0 0"/>
+    <parent link="mass_base"/>
+    <child link="material_override"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.14159265359" upper="3.14159265359"/>
+  </joint>
+</robot>
