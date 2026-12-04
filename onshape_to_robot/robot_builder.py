@@ -345,17 +345,20 @@ class RobotBuilder:
             # Surfaces (sheet bodies) have no volume and thus no dynamics. Onshape
             # reports them with "hasMass": false (and may omit them from "bodies"
             # entirely), so relying on presence in "bodies" alone misses them.
-            if body is None or not body.get("hasMass", True):
+            # However, "hasMass" is also false for a part without material whose
+            # mass properties were overridden in Onshape: in that case the
+            # overridden values are still reported and must be kept.
+            mass = (body or {}).get("mass", [0.0])[0]
+            if body is None or (not body.get("hasMass", True) and abs(mass) < 1e-9):
                 print(
                     warning(
-                        f"WARNING: part {instance['name']} has no dynamics (maybe it is a surface)"
+                        f"WARNING: part {instance['name']} has no dynamics (maybe it is a surface, or has no material)"
                     )
                 )
                 return 0.0, np.zeros(3), np.zeros((3, 3))
 
-            mass = body["mass"][0]
-            com = body["centroid"]
-            inertia = body["inertia"]
+            com = body.get("centroid", [0.0] * 3)
+            inertia = body.get("inertia", [0.0] * 9)
 
             if abs(mass) < 1e-9:
                 print(
