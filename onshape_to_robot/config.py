@@ -218,6 +218,21 @@ class Config:
 
                 self.processors.append(processor(self))
 
+            # mesh_format is read by ProcessorMeshFormat, it would be silently
+            # ignored with a processors list that doesn't contain it
+            if self.get("mesh_format", "stl") != "stl" and not any(
+                isinstance(processor, processors.ProcessorMeshFormat)
+                for processor in self.processors
+            ):
+                from .message import warning
+
+                print(
+                    warning(
+                        "WARNING: mesh_format is ignored, since ProcessorMeshFormat "
+                        "is not in the processors list (add it at the end)"
+                    )
+                )
+
     def round(self, object: float | list | tuple | np.ndarray):
         """
         Round the given number or list of numbers using the configuration decimals

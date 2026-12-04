@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from helpers import load_mujoco, make_config, run_cli
+from helpers import load_mujoco, make_config, part, run_cli, write_stl
 
 from onshape_to_robot.robot import Joint, Link, Robot
 
@@ -428,6 +428,157 @@ def test_unknown_assembly_name(tmp_path):
         export(tmp_path, "subasm-robot", "urdf", assembly_name="no such assembly")
 
 
+# ------------------------------------------------------------------- mesh format
+def read_obj(path: Path) -> dict:
+    """Lines of an OBJ (or MTL) file, by keyword: {keyword: [values]}"""
+    lines = {}
+    for line in path.read_text().splitlines():
+        keyword, *values = line.split()
+        lines.setdefault(keyword, []).append(values)
+    return lines
+
+
+def mesh_files(path: Path, output_format: str) -> list:
+    """Mesh files referenced by an export, relative to its directory"""
+    text = path.read_text()
+    if output_format == "urdf":
+        files = re.findall(r'<mesh filename="(?:package://)?([^"]*)"', text)
+    elif output_format == "sdf":
+        files = re.findall(r"<uri>model://[^/]*/([^<]*)</uri>", text)
+    else:
+        files = ["assets/" + f for f in re.findall(r'<mesh file="([^"]*)"', text)]
+    return sorted(set(files))
+
+
+@pytest.mark.parametrize("output_format", ["urdf", "sdf", "mujoco"])
+def test_mesh_format_obj(tmp_path, output_format):
+    """
+    The export is the same as with STL files, except that it references the
+    OBJ files, written next to the STL files with their color in a MTL file
+    """
+    stl = export(tmp_path / "stl", "quadruped", output_format)
+    obj = export(tmp_path / "obj", "quadruped", output_format, mesh_format="obj")
+    files = mesh_files(obj, output_format)
+    assert files and all(f.endswith(".obj") for f in files)
+    assert obj.read_text() == stl.read_text().replace(".stl", ".obj")
+
+    directory = obj.parent
+    for file in files:
+        mtl = read_obj(directory / file)["mtllib"][0][0]
+        assert (directory / file).with_suffix(".stl").exists()
+        assert read_obj(directory / file).keys() >= {"v", "vn", "f", "usemtl"}
+        assert read_obj((directory / file).parent / mtl).keys() == {"newmtl", "Kd", "d"}
+
+    if output_format == "urdf":
+        # The MTL file has the color of the part
+        root = urdf(obj)
+        for visual in root.iter("visual"):
+            file = visual.find("geometry/mesh").get("filename")[len("package://") :]
+            mtl = read_obj((directory / file).with_suffix(".mtl"))
+            rgba = visual.find("material/color").get("rgba").split()
+            assert np.allclose(
+                [float(x) for x in mtl["Kd"][0] + mtl["d"][0]],
+                [float(x) for x in rgba],
+                atol=1e-6,
+            )
+    if output_format == "mujoco":
+        stl_model, obj_model = load_mujoco(stl), load_mujoco(obj)
+        if obj_model is not None:
+            # Same meshes once loaded by MuJoCo
+            assert list(obj_model.mesh_vertnum) == list(stl_model.mesh_vertnum)
+            assert list(obj_model.mesh_facenum) == list(stl_model.mesh_facenum)
+            assert np.allclose(obj_model.body_mass, stl_model.body_mass)
+
+
+def test_mesh_format_obj_geometry(tmp_path):
+    """The OBJ faces are the STL triangles, with their (outward) normal"""
+    from stl import mesh as stl_mesh
+
+    path = export(tmp_path, "quadruped", "urdf", mesh_format="obj")
+    for stl_file in (path.parent / "assets").glob("*.stl"):
+        triangles = stl_mesh.Mesh.from_file(str(stl_file)).vectors
+        obj = read_obj(stl_file.with_suffix(".obj"))
+        vertices = np.array(obj["v"], dtype=float)
+        normals = np.array(obj["vn"], dtype=float)
+        faces = (
+            np.array([[c.split("//") for c in face] for face in obj["f"]], dtype=int)
+            - 1
+        )
+        # Duplicated vertices are merged
+        assert len(vertices) < 3 * len(triangles)
+        assert np.allclose(vertices[faces[:, :, 0]], triangles, atol=1e-7)
+        # A single normal per face, in the direction given by the vertex order
+        assert (faces[:, :, 1] == faces[:, :1, 1]).all()
+        cross = np.cross(
+            triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
+        )
+        assert (np.sum(cross * normals[faces[:, 0, 1]], axis=1) >= 0).all()
+
+
+def test_mesh_format_obj_with_processors(tmp_path):
+    """
+    The meshes written by the other processors (merged meshes) are converted,
+    and the surface of the features case keeps its shell inertia in MuJoCo
+    """
+    path = export(tmp_path, "quadruped", "mujoco", mesh_format="obj", merge_stls=True)
+    files = mesh_files(path, "mujoco")
+    assert files and all(f.startswith("assets/merged/") for f in files)
+    assert all((path.parent / f).exists() for f in files)
+    load_mujoco(path)
+
+    path = export(tmp_path, "features-mechanisms", "mujoco", mesh_format="obj")
+    assert '<mesh file="sheet.obj" inertia="shell"/>' in path.read_text()
+    load_mujoco(path)
+
+
+def test_mesh_format_obj_one_file_per_color(tmp_path):
+    """A STL file used with two colors gets an OBJ file for each color"""
+    from onshape_to_robot.geometry import Mesh
+    from onshape_to_robot.processor_mesh_format import ProcessorMeshFormat
+
+    config = make_config(tmp_path, mesh_format="obj")
+    write_stl(tmp_path / "assets" / "cube.stl")
+    robot = Robot("r")
+    links = []
+    for name, color in [("a", [0.2, 0.4, 0.6, 1]), ("b", [0.8, 0.1, 0.1, 0.5])]:
+        links.append(Link(name))
+        links[-1].parts = [
+            part(name, meshes=[Mesh("assets/cube.stl", np.array(color))]),
+            part(
+                name + "_same_color", meshes=[Mesh("assets/cube.stl", np.array(color))]
+            ),
+        ]
+    robot.links = links
+    ProcessorMeshFormat(config).process(robot)
+
+    files = [[m.filename for p in link.parts for m in p.meshes] for link in links]
+    assert files == [["assets/cube.obj"] * 2, ["assets/cube__1.obj"] * 2]
+    assert read_obj(tmp_path / "assets" / "cube.mtl")["Kd"] == [["0.2", "0.4", "0.6"]]
+    mtl = read_obj(tmp_path / "assets" / "cube__1.mtl")
+    assert mtl["Kd"] == [["0.8", "0.1", "0.1"]] and mtl["d"] == [["0.5"]]
+
+
+@pytest.mark.parametrize(
+    "processors, warns",
+    [
+        (["ProcessorMergeParts"], True),
+        (["ProcessorMergeParts", "ProcessorMeshFormat"], False),
+    ],
+)
+def test_mesh_format_with_processors_list(tmp_path, capsys, processors, warns):
+    """mesh_format is only applied by ProcessorMeshFormat: with a processors
+    list that doesn't contain it, a warning tells it is ignored"""
+    make_config(tmp_path, mesh_format="obj", processors=processors)
+    assert ("mesh_format is ignored" in capsys.readouterr().out) == warns
+
+
+def test_mesh_format_unknown(tmp_path):
+    from onshape_to_robot.processor_mesh_format import ProcessorMeshFormat
+
+    with pytest.raises(Exception, match="mesh_format"):
+        ProcessorMeshFormat(make_config(tmp_path, mesh_format="dae"))
+
+
 # ------------------------------------------------------------------- command line
 def test_retrieve_then_convert_gives_the_same_export(tmp_path):
     direct = export(tmp_path / "direct", "quadruped", "urdf").read_text()
@@ -449,6 +600,25 @@ def test_convert_to_another_format(tmp_path):
     run_cli("quadruped", directory, {"output_format": "urdf"}, "--retrieve")
     run_cli("quadruped", directory, {"output_format": "mujoco"}, "--convert")
     load_mujoco(directory / "robot.xml")
+
+
+def test_convert_with_mesh_format(tmp_path):
+    """robot.pkl keeps the STL files: --convert can be run again, with or
+    without mesh_format"""
+    directory = tmp_path / "quadruped"
+    run_cli("quadruped", directory, {"output_format": "urdf"}, "--retrieve")
+    for _ in range(2):
+        run_cli(
+            "quadruped",
+            directory,
+            {"output_format": "urdf", "mesh_format": "obj"},
+            "--convert",
+        )
+        files = mesh_files(directory / "robot.urdf", "urdf")
+        assert files and all(f.endswith(".obj") for f in files)
+    run_cli("quadruped", directory, {"output_format": "urdf"}, "--convert")
+    files = mesh_files(directory / "robot.urdf", "urdf")
+    assert files and all(f.endswith(".stl") for f in files)
 
 
 def test_safe_mode(tmp_path):
