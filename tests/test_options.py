@@ -558,6 +558,20 @@ def test_mesh_format_obj_one_file_per_color(tmp_path):
     assert mtl["Kd"] == [["0.8", "0.1", "0.1"]] and mtl["d"] == [["0.5"]]
 
 
+@pytest.mark.parametrize(
+    "processors, warns",
+    [
+        (["ProcessorMergeParts"], True),
+        (["ProcessorMergeParts", "ProcessorMeshFormat"], False),
+    ],
+)
+def test_mesh_format_with_processors_list(tmp_path, capsys, processors, warns):
+    """mesh_format is only applied by ProcessorMeshFormat: with a processors
+    list that doesn't contain it, a warning tells it is ignored"""
+    make_config(tmp_path, mesh_format="obj", processors=processors)
+    assert ("mesh_format is ignored" in capsys.readouterr().out) == warns
+
+
 def test_mesh_format_unknown(tmp_path):
     from onshape_to_robot.processor_mesh_format import ProcessorMeshFormat
 

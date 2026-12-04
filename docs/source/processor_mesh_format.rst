@@ -37,4 +37,5 @@ exporters then reference the ``.obj`` files. The STL files are left in place.
 If set to ``"obj"``, the meshes are written as OBJ files (with MTL material files) instead of STL. This applies to
 all meshes, after the other processors (merged parts, simplified meshes, convex decomposition) are done.
 
-If you set a custom ``processors`` list, add ``ProcessorMeshFormat`` at its end.
+If you set a custom ``processors`` list, add ``ProcessorMeshFormat`` at its end (otherwise
+``mesh_format`` is ignored, with a warning).
