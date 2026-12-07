@@ -7,7 +7,12 @@ from .robot import Robot, Link, Part, Joint, Closure
 from .config import Config
 from .geometry import Box, Cylinder, Sphere, Mesh, Shape
 from .exporter import Exporter
-from .exporter_utils import xml_escape, xml_comment_escape, rotation_matrix_to_rpy
+from .exporter_utils import (
+    xml_escape,
+    xml_comment_escape,
+    rotation_matrix_to_rpy,
+    uri_path,
+)
 from transforms3d.quaternions import mat2quat
 
 
@@ -270,7 +275,12 @@ class ExporterMuJoCo(Exporter):
         Add a mesh node (e.g. STL) to the MuJoCo file
         """
         # Retrieving mesh file and material name
-        mesh_file = os.path.relpath(self.config.output_directory + "/" + mesh.filename, self.config.asset_path(""))
+        mesh_file = uri_path(
+            os.path.relpath(
+                self.config.output_directory + "/" + mesh.filename,
+                self.config.asset_path(""),
+            )
+        )
         mesh_file_no_ext = ".".join(os.path.basename(mesh_file).split(".")[:-1])
         material_name = mesh_file_no_ext + "_material"
 

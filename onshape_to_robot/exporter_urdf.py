@@ -9,6 +9,7 @@ from .exporter import Exporter
 from .exporter_utils import (
     xml_escape,
     xml_comment_escape,
+    uri_path,
     rotation_matrix_to_rpy,
     geom_property_elements,
 )
@@ -124,7 +125,7 @@ class ExporterURDF(Exporter):
         T_link_part = np.linalg.inv(T_world_link) @ part.T_world_part
         self.append(self.origin(T_link_part))
 
-        mesh_file = mesh.filename
+        mesh_file = uri_path(mesh.filename)
         if self.package_name:
             mesh_file = self.package_name + "/" + mesh_file
 
