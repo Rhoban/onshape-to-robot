@@ -38,6 +38,6 @@ class Exporter:
         self.remove_empty_text_nodes(dom)
         xml_output = dom.toprettyxml(indent="  ")
 
-        with open(filename, "w") as file:
+        with open(filename, "w", encoding="utf-8") as file:
             file.write(xml_output)
             print(success(f"* Writing {os.path.basename(filename)}"))

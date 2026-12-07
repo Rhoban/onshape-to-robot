@@ -351,6 +351,6 @@ class ExporterSDF(Exporter):
         super().write_xml(robot, filename)
 
         dirname = os.path.dirname(filename)
-        with open(dirname + "/model.config", "w") as file:
+        with open(dirname + "/model.config", "w", encoding="utf-8") as file:
             file.write(model_config)
             print(success(f"* Writing model.config"))

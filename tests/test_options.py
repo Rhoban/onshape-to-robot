@@ -33,7 +33,7 @@ def urdf(path: Path) -> ET.Element:
 
 
 def part_names(path: Path) -> list:
-    return re.findall(r"<!-- Part (\S+) -->", path.read_text())
+    return re.findall(r"<!-- Part (\S+) -->", path.read_text(encoding="utf-8"))
 
 
 def link_masses(root: ET.Element) -> dict:
@@ -335,7 +335,9 @@ def test_equalities(tmp_path):
     """spm has closing_ mates, exported as MuJoCo equality constraints"""
     equalities = {"closing_*": {"solref": "0.002 1"}}
     path = export(tmp_path, "spm", "mujoco", equalities=equalities)
-    constraints = re.findall(r"<(?:weld|connect) [^>]*>", path.read_text())
+    constraints = re.findall(
+        r"<(?:weld|connect) [^>]*>", path.read_text(encoding="utf-8")
+    )
     assert constraints and all('solref="0.002 1"' in c for c in constraints)
     load_mujoco(path)
 

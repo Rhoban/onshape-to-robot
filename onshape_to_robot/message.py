@@ -1,21 +1,31 @@
+import sys
 from colorama import Fore, Back, Style, just_fix_windows_console
 
 just_fix_windows_console()
 
+
+def _console_text(text: str) -> str:
+    """Escape characters the active console encoding cannot display."""
+    encoding = getattr(sys.stdout, "encoding", None)
+    if encoding is None:
+        return text
+    return text.encode(encoding, errors="backslashreplace").decode(encoding)
+
+
 def error(text: str):
-    return Fore.RED + text + Style.RESET_ALL
+    return Fore.RED + _console_text(text) + Style.RESET_ALL
 
 def bright(text: str):
-    return Style.BRIGHT + text + Style.RESET_ALL
+    return Style.BRIGHT + _console_text(text) + Style.RESET_ALL
 
 def info(text: str):
-    return Fore.BLUE + text + Style.RESET_ALL
+    return Fore.BLUE + _console_text(text) + Style.RESET_ALL
 
 def success(text: str):
-    return Fore.GREEN + text + Style.RESET_ALL
+    return Fore.GREEN + _console_text(text) + Style.RESET_ALL
 
 def warning(text: str):
-    return Fore.YELLOW + text + Style.RESET_ALL
+    return Fore.YELLOW + _console_text(text) + Style.RESET_ALL
 
 def dim(text: str):
-    return Style.DIM + text + Style.RESET_ALL
+    return Style.DIM + _console_text(text) + Style.RESET_ALL
