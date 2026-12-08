@@ -389,6 +389,36 @@ def test_csg_parameters_of_recent_openscad():
         assert size == pytest.approx([0.01, 0.005]) and not center
 
 
+@pytest.mark.parametrize("brace", [" {", "{"])
+def test_csg_shapes_positions(brace):
+    """
+    Shapes of a CSG file, with their position (whatever the spacing before the
+    braces), without OpenSCAD
+    """
+    from onshape_to_robot.processor_scad import ProcessorScad
+
+    processor = ProcessorScad.__new__(ProcessorScad)
+    processor.pure_shape_dilatation = 0.0
+    csg = f"""
+group(){brace}
+    multmatrix([[1, 0, 0, 10], [0, 1, 0, 20], [0, 0, 1, 30], [0, 0, 0, 1]]){brace}
+        cube(size = [10, 20, 30], center = false);
+        cylinder($fn = 0, h = 10, r1 = 5, r2 = 5, center = true);
+    }}
+    sphere($fn = 0, $fa = 12, $fs = 2, r = 3, style = "orig");
+    import(file = "part.stl", layer = "", origin = [0, 0], scale = [1, 1]);
+}}
+"""
+    box, cylinder, sphere = processor.parse_csg(csg, np.ones(4))
+    # Not centered: the box is moved by half of its size
+    assert box.size == pytest.approx([0.01, 0.02, 0.03])
+    assert box.T_part_shape[:3, 3] == pytest.approx([0.015, 0.03, 0.045])
+    assert (cylinder.length, cylinder.radius) == pytest.approx((0.01, 0.005))
+    assert cylinder.T_part_shape[:3, 3] == pytest.approx([0.01, 0.02, 0.03])
+    assert sphere.radius == pytest.approx(0.003)
+    assert sphere.T_part_shape[:3, 3] == pytest.approx([0, 0, 0])
+
+
 @pytest.mark.parametrize("path_name", ["robot", "robot with space"])
 def test_use_scads(tmp_path, path_name):
     """body.stl has a .scad file, the other parts keep their collision mesh"""
