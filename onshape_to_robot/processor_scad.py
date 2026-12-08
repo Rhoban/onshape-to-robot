@@ -114,15 +114,17 @@ class ProcessorScad(Processor):
         return self.pure_shape_dilatation + float(values["r"]) / 1000.0
 
     def extract_node_parameters(self, line: str):
+        """
+        Node name and parameters of a CSG line, e.g. "cube(size = [1, 2, 3]);"
+        or "multmatrix([[...]]) {" (whatever the spacing before the brace).
+        A line that is not a node gives (None, "")
+        """
         line = line.strip()
-        parts = line.split("(", 1)
-        node = parts[0]
-        parameters = parts[1]
-        if parameters[-1] == ";":
-            parameters = parameters[:-2]
-        if parameters[-1] == "{":
-            parameters = parameters[:-3]
-        return node, parameters
+        if "(" not in line or ")" not in line:
+            return None, ""
+        node, parameters = line.split("(", 1)
+
+        return node.strip(), parameters[: parameters.rindex(")")]
 
     def translation(self, x: float, y: float, z: float):
         m = np.eye(4)
