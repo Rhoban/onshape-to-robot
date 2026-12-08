@@ -9,7 +9,6 @@ from .message import warning, info, success, error, dim, bright
 from .assembly import Assembly
 from .config import Config
 from .robot import Part, Joint, Link, Robot, Relation, Closure
-from .csg import process as csg_process
 
 
 def get_joint_properties(config: Config, joint_name: str) -> dict:
