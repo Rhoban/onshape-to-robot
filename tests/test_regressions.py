@@ -371,6 +371,24 @@ def test_dummy_base_link_with_existing_base_link(tmp_path):
     assert [link.name for link in robot.links] == ["base_link", "dummy_base_link"]
 
 
+def test_csg_parameters_of_recent_openscad():
+    """OpenSCAD 2026 adds parameters to the CSG nodes, e.g. style for spheres"""
+    from onshape_to_robot.processor_scad import ProcessorScad
+
+    processor = ProcessorScad.__new__(ProcessorScad)
+    processor.pure_shape_dilatation = 0.0
+    for extra in ["", ', style = "orig"']:
+        assert processor.sphere_parse(
+            f"$fn = 0, $fa = 12, $fs = 2, r = 3{extra}"
+        ) == pytest.approx(0.003)
+        size, center = processor.cube_parse(f"size = [10, 20, 30], center = true{extra}")
+        assert size == pytest.approx([0.01, 0.02, 0.03]) and center
+        size, center = processor.cylinder_parse(
+            f"$fn = 0, $fa = 12, $fs = 2, h = 10, r1 = 5, r2 = 5, center = false{extra}"
+        )
+        assert size == pytest.approx([0.01, 0.005]) and not center
+
+
 @pytest.mark.parametrize("path_name", ["robot", "robot with space"])
 def test_use_scads(tmp_path, path_name):
     """body.stl has a .scad file, the other parts keep their collision mesh"""

@@ -76,35 +76,42 @@ class ProcessorScad(Processor):
 
         return matrix
 
+    def node_parameters(self, node: str, parameters: str, names: list) -> dict:
+        """
+        Parameters of a CSG node, e.g. 'h = 10, r1 = 5, r2 = 5, center = true'.
+        Other parameters are ignored (OpenSCAD versions can add some, e.g.
+        style = "orig" for spheres)
+        """
+        values = dict(
+            re.findall(r'(\$?\w+) = (\[[^\]]*\]|"[^"]*"|[^,]+)', parameters)
+        )
+        if not all(name in values for name in names):
+            raise Exception(f"! Can't parse CSG {node} parameters: {parameters}")
+
+        return {name: values[name].strip() for name in names}
+
     def cube_parse(self, parameters: str):
-        results = re.findall(r"^size = (.+), center = (.+)$", parameters)
-        if len(results) != 1:
-            raise Exception(f"! Can't parse CSG cube parameters: {parameters}")
+        values = self.node_parameters("cube", parameters, ["size", "center"])
         extra = np.array([self.pure_shape_dilatation] * 3)
 
         return (
-            extra + np.array(json.loads(results[0][0]), dtype=float) / 1000.0
-        ), results[0][1] == "true"
+            extra + np.array(json.loads(values["size"]), dtype=float) / 1000.0
+        ), values["center"] == "true"
 
     def cylinder_parse(self, parameters: str):
-        results = re.findall(
-            r"h = (.+), r1 = (.+), r2 = (.+), center = (.+)", parameters
+        values = self.node_parameters(
+            "cylinder", parameters, ["h", "r1", "r2", "center"]
         )
-        if len(results) != 1:
-            raise Exception(f"! Can't parse CSG cylinder parameters: {parameters}")
-        result = results[0]
         extra = np.array([self.pure_shape_dilatation / 2, self.pure_shape_dilatation])
 
-        return (extra + np.array([result[0], result[1]], dtype=float) / 1000.0), result[
-            3
-        ] == "true"
+        return (
+            extra + np.array([values["h"], values["r1"]], dtype=float) / 1000.0
+        ), values["center"] == "true"
 
     def sphere_parse(self, parameters: str):
-        results = re.findall(r"r = (.+)$", parameters)
-        if len(results) != 1:
-            raise Exception(f"! Can't parse CSG sphere parameters: {parameters}")
+        values = self.node_parameters("sphere", parameters, ["r"])
 
-        return self.pure_shape_dilatation + float(results[0]) / 1000.0
+        return self.pure_shape_dilatation + float(values["r"]) / 1000.0
 
     def extract_node_parameters(self, line: str):
         line = line.strip()
