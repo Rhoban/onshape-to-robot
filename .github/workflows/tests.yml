@@ -49,7 +49,13 @@ jobs:
           echo "C:\Program Files\OpenSCAD" >> "$GITHUB_PATH"
       - name: Install OpenSCAD (macOS)
         if: runner.os == 'macOS'
-        run: brew install --cask openscad
+        # The "openscad" cask is disabled (the release does not pass the
+        # Gatekeeper check), the snapshot is a universal build (Intel and arm64)
+        run: |
+          brew install --cask openscad@snapshot
+          if ! command -v openscad; then
+            echo "/Applications/OpenSCAD.app/Contents/MacOS" >> "$GITHUB_PATH"
+          fi
       - name: Check OpenSCAD
         # Fails here instead of silently skipping the OpenSCAD tests
         run: openscad --version
