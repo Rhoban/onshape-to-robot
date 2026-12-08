@@ -40,7 +40,9 @@ class ExporterMuJoCo(Exporter):
 
     def add_additional_xml(self, xml_file: str):
         self.additional_xml += f"<!-- Additional {xml_comment_escape(xml_file)} -->"
-        with open(self.config.output_directory + "/" + xml_file, "r") as file:
+        with open(
+            self.config.output_directory + "/" + xml_file, "r", encoding="utf-8"
+        ) as file:
             self.additional_xml += file.read()
 
     def append(self, line: str):
@@ -492,9 +494,10 @@ class ExporterMuJoCo(Exporter):
             scene_xml: str = (
                 os.path.dirname(os.path.realpath(__file__)) + "/assets/scene.xml"
             )
-            scene_xml = open(scene_xml, "r").read()
+            with open(scene_xml, "r", encoding="utf-8") as file:
+                scene_xml = file.read()
             scene_xml = scene_xml.format(robot_filename=os.path.basename(filename))
-            with open(scene_filename, "w") as file:
+            with open(scene_filename, "w", encoding="utf-8") as file:
                 file.write(scene_xml)
                 print(success(f"* Writing scene.xml"))
         else:

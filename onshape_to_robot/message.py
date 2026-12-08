@@ -3,6 +3,14 @@ from colorama import Fore, Back, Style, just_fix_windows_console
 
 just_fix_windows_console()
 
+# Plain print() calls (e.g. with part names) should not crash when the console
+# encoding (e.g. cp1252 on Windows) can't display some characters
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="backslashreplace")
+    except (AttributeError, ValueError):
+        pass
+
 
 def _console_text(text: str) -> str:
     """Escape characters the active console encoding cannot display."""

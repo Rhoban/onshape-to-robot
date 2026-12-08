@@ -152,6 +152,12 @@ def test_sdf_mesh_uri_uses_model_directory(tmp_path):
     assert '<model name="quad"' in text
 
 
+def test_mesh_filename_uses_forward_slashes():
+    """Mesh paths built with os.path on Windows contain backslashes"""
+    assert Mesh(r"assets\merged\body.stl").filename == "assets/merged/body.stl"
+    assert Mesh(None).filename is None
+
+
 def test_sdf_loads_in_gazebo(tmp_path):
     if shutil.which("gz") is None:
         # The Gazebo job of the workflow sets O2R_REQUIRE_GAZEBO, so that a

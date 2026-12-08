@@ -31,7 +31,11 @@ class Mesh(Geometry):
         collision: bool = True,
     ):
         super().__init__(color, visual, collision)
-        self.filename: str = filename
+        # Relative path to the output directory, always with forward slashes
+        # (os.path functions produce backslashes on Windows)
+        self.filename: str = (
+            filename.replace("\\", "/") if filename is not None else None
+        )
         # Surface (sheet body, without volume)
         self.surface: bool = False
 

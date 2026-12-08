@@ -49,7 +49,9 @@ class ExporterSDF(Exporter):
 
     def add_additional_xml(self, xml_file: str):
         self.additional_xml += f"<!-- Additional {xml_comment_escape(xml_file)} -->"
-        with open(self.config.output_directory + "/" + xml_file, "r") as file:
+        with open(
+            self.config.output_directory + "/" + xml_file, "r", encoding="utf-8"
+        ) as file:
             self.additional_xml += file.read()
 
     def append(self, line: str):
