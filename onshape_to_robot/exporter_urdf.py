@@ -9,6 +9,7 @@ from .exporter import Exporter
 from .exporter_utils import (
     xml_escape,
     xml_comment_escape,
+    uri_path,
     rotation_matrix_to_rpy,
     geom_property_elements,
 )
@@ -40,7 +41,9 @@ class ExporterURDF(Exporter):
 
     def add_additional_xml(self, xml_file: str):
         self.additional_xml += f"<!-- Additional {xml_comment_escape(xml_file)} -->"
-        with open(self.config.output_directory + "/" + xml_file, "r") as file:
+        with open(
+            self.config.output_directory + "/" + xml_file, "r", encoding="utf-8"
+        ) as file:
             self.additional_xml += file.read()
 
     def append(self, line: str):
@@ -124,7 +127,7 @@ class ExporterURDF(Exporter):
         T_link_part = np.linalg.inv(T_world_link) @ part.T_world_part
         self.append(self.origin(T_link_part))
 
-        mesh_file = mesh.filename
+        mesh_file = uri_path(mesh.filename)
         if self.package_name:
             mesh_file = self.package_name + "/" + mesh_file
 

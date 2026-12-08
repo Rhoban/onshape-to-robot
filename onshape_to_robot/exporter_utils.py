@@ -20,6 +20,11 @@ def xml_comment_escape(text: str) -> str:
     return text
 
 
+def uri_path(path: str) -> str:
+    """Use portable forward slashes in exported mesh URIs."""
+    return path.replace("\\", "/")
+
+
 def geom_property_elements(properties: dict | list, output_format: str) -> str:
     """
     geom_properties of a geometry as XML elements (URDF and SDF). A None value

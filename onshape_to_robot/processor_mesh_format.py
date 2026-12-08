@@ -89,12 +89,12 @@ class ProcessorMeshFormat(Processor):
             normals.round(6), axis=0, return_inverse=True
         )
 
-        with open(mtl_path, "w") as stream:
+        with open(mtl_path, "w", encoding="utf-8") as stream:
             stream.write(f"newmtl {name}_material\n")
             stream.write("Kd %g %g %g\n" % self.config.round(color[:3]))
             stream.write("d %g\n" % self.config.round(color[3]))
 
-        with open(obj_path, "w") as stream:
+        with open(obj_path, "w", encoding="utf-8") as stream:
             stream.write(f"mtllib {os.path.basename(mtl_path)}\n")
             stream.write(f"o {name}\n")
             stream.write("".join("v %.9g %.9g %.9g\n" % tuple(v) for v in vertices))

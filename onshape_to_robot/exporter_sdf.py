@@ -9,6 +9,7 @@ from .exporter import Exporter
 from .exporter_utils import (
     xml_escape,
     xml_comment_escape,
+    uri_path,
     rotation_matrix_to_rpy,
     geom_property_elements,
 )
@@ -48,7 +49,9 @@ class ExporterSDF(Exporter):
 
     def add_additional_xml(self, xml_file: str):
         self.additional_xml += f"<!-- Additional {xml_comment_escape(xml_file)} -->"
-        with open(self.config.output_directory + "/" + xml_file, "r") as file:
+        with open(
+            self.config.output_directory + "/" + xml_file, "r", encoding="utf-8"
+        ) as file:
             self.additional_xml += file.read()
 
     def append(self, line: str):
@@ -133,7 +136,7 @@ class ExporterSDF(Exporter):
         T_link_part = np.linalg.inv(T_world_link) @ part.T_world_part
         self.append(self.pose(T_link_part, relative_to=link.name))
 
-        mesh_file = mesh.filename
+        mesh_file = uri_path(mesh.filename)
         # Gazebo resolves model:// URIs with the name of the model directory
         # (where model.config is), which can differ from the robot name
         model_directory = os.path.basename(self.config.output_directory)
@@ -350,6 +353,6 @@ class ExporterSDF(Exporter):
         super().write_xml(robot, filename)
 
         dirname = os.path.dirname(filename)
-        with open(dirname + "/model.config", "w") as file:
+        with open(dirname + "/model.config", "w", encoding="utf-8") as file:
             file.write(model_config)
             print(success(f"* Writing model.config"))

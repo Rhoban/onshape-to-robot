@@ -7,7 +7,12 @@ from .robot import Robot, Link, Part, Joint, Closure
 from .config import Config
 from .geometry import Box, Cylinder, Sphere, Mesh, Shape
 from .exporter import Exporter
-from .exporter_utils import xml_escape, xml_comment_escape, rotation_matrix_to_rpy
+from .exporter_utils import (
+    xml_escape,
+    xml_comment_escape,
+    rotation_matrix_to_rpy,
+    uri_path,
+)
 from transforms3d.quaternions import mat2quat
 
 
@@ -35,7 +40,9 @@ class ExporterMuJoCo(Exporter):
 
     def add_additional_xml(self, xml_file: str):
         self.additional_xml += f"<!-- Additional {xml_comment_escape(xml_file)} -->"
-        with open(self.config.output_directory + "/" + xml_file, "r") as file:
+        with open(
+            self.config.output_directory + "/" + xml_file, "r", encoding="utf-8"
+        ) as file:
             self.additional_xml += file.read()
 
     def append(self, line: str):
@@ -270,7 +277,12 @@ class ExporterMuJoCo(Exporter):
         Add a mesh node (e.g. STL) to the MuJoCo file
         """
         # Retrieving mesh file and material name
-        mesh_file = os.path.relpath(self.config.output_directory + "/" + mesh.filename, self.config.asset_path(""))
+        mesh_file = uri_path(
+            os.path.relpath(
+                self.config.output_directory + "/" + mesh.filename,
+                self.config.asset_path(""),
+            )
+        )
         mesh_file_no_ext = ".".join(os.path.basename(mesh_file).split(".")[:-1])
         material_name = mesh_file_no_ext + "_material"
 
@@ -482,9 +494,10 @@ class ExporterMuJoCo(Exporter):
             scene_xml: str = (
                 os.path.dirname(os.path.realpath(__file__)) + "/assets/scene.xml"
             )
-            scene_xml = open(scene_xml, "r").read()
+            with open(scene_xml, "r", encoding="utf-8") as file:
+                scene_xml = file.read()
             scene_xml = scene_xml.format(robot_filename=os.path.basename(filename))
-            with open(scene_filename, "w") as file:
+            with open(scene_filename, "w", encoding="utf-8") as file:
                 file.write(scene_xml)
                 print(success(f"* Writing scene.xml"))
         else:
