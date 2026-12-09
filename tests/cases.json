@@ -47,6 +47,7 @@
     {"name": "features-configured-unlimited", "document_id": "3da7edeeb70f989a5edba88b", "version_id": "cec8ddb1dda1f9c4a9676e77", "assembly": "configured", "config": {"configuration": {"Size": "Small arm", "Limited": "false"}},
      "description": "Same, with the limits of the elbow disabled by the configuration"},
     {"name": "features-masses", "document_id": "3da7edeeb70f989a5edba88b", "version_id": "95d2a553bb22630430b1286f", "assembly": "masses",
-     "description": "Built for the tests (tests-v2): parts with and without material, with an overridden mass (#212, #213)"}
+     "description": "Built for the tests (tests-v2): parts with and without material, with an overridden mass (#212, #213)"},
+     {"name": "relations", "document_id": "e91e36c63cca54bfbdc0405b", "version_id": "98796720d45c578bb7d86f72", "assembly": "Robot", "description": "Built for tests. Linear, gear, and rack and pinion relations."}
   ]
 }

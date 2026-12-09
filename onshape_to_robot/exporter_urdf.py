@@ -260,9 +260,18 @@ class ExporterURDF(Exporter):
                 f'<joint_properties friction="{joint.properties["friction"]}"/>'
             )
 
-        if joint.relation is not None:
+        if len(joint.relations) > 1:
+            print(
+                warning(
+                    f"WARNING: URDF can only express one mimic relation for "
+                    f"{joint.name}; exporting the first of {len(joint.relations)}"
+                )
+            )
+
+        if joint.relations:
+            relation = joint.relations[0]
             self.append(
-                f'<mimic joint="{xml_escape(joint.relation.source_joint)}" multiplier="{self.config.round(joint.relation.ratio)}" />'
+                f'<mimic joint="{xml_escape(relation.source_joint)}" multiplier="{self.config.round(relation.ratio)}" />'
             )
 
         self.append("</joint>")

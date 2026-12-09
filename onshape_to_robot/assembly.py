@@ -129,8 +129,9 @@ class Assembly:
         self.link_names: dict[int, str] = {}
         # Path of the sub-assembly instance each link_ name comes from ([] at the root)
         self.link_name_paths: dict[int, list[str]] = {}
-        # Relation indexed by target joints, values are [source joint, ratio]
-        self.relations: dict = {}
+        # Relations indexed by target DOF. A target can have multiple relation
+        # constraints, e.g. a rack driven by both a pinion and a linear mate.
+        self.relations: dict[str, list[tuple[str, float, str]]] = {}
         # (path, subassembly data, name prefix) for each sub-assembly instance
         self.subassembly_instances: list[tuple[list[str], dict, str]] = []
         # Paths of the sub-assembly instances containing dof_ mates
@@ -1170,47 +1171,161 @@ class Assembly:
         for feature in self.features["features"]:
             if feature["typeName"] == "BTMMateRelation":
                 relation_name = feature["message"]["name"]
-
+                relation_type = None
                 mated_dofs = None
                 ratio = None
+                length = None
                 reverse = None
                 for parameter in feature["message"]["parameters"]:
-                    if parameter["message"]["parameterId"] == "matesQuery":
-                        queries = parameter["message"]["queries"]
+                    message = parameter["message"]
+                    parameter_id = message["parameterId"]
+                    if parameter_id == "relationType":
+                        relation_type = message["value"]
+                    elif parameter_id == "matesQuery":
+                        queries = message.get("queries", [])
                         if len(queries) == 2:
-                            dof1_feature = self.get_feature_by_id(
-                                queries[0]["message"]["featureId"]
-                            )
-                            dof2_feature = self.get_feature_by_id(
-                                queries[1]["message"]["featureId"]
-                            )
-                            if dof1_feature is not None and dof2_feature is not None:
-                                dof1 = dof1_feature["message"]["name"]
-                                dof2 = dof2_feature["message"]["name"]
-                                if dof1.startswith("dof_") and dof2.startswith("dof_"):
-                                    mated_dofs = [dof1[4:], dof2[4:]]
-                    elif parameter["message"]["parameterId"] == "relationRatio":
-                        ratio = self.read_expression(parameter["message"]["expression"])
-                    elif parameter["message"]["parameterId"] == "reverseDirection":
-                        reverse = parameter["message"]["value"]
+                            dof_names = []
+                            for query in queries:
+                                dof_feature = self.get_feature_by_id(
+                                    query["message"]["featureId"]
+                                )
+                                if dof_feature is None:
+                                    dof_names = []
+                                    break
+                                dof_name = dof_feature["message"]["name"]
+                                if not dof_name.startswith("dof_"):
+                                    dof_names = []
+                                    break
+                                dof_names.append(dof_name[4:])
+                            if len(dof_names) == 2:
+                                mated_dofs = dof_names
+                    elif parameter_id == "relationRatio":
+                        ratio = self.read_expression(message["expression"])
+                    elif parameter_id == "relationLength":
+                        length = self.read_expression(message["expression"])
+                    elif parameter_id == "reverseDirection":
+                        reverse = message["value"]
 
-                if mated_dofs is not None and ratio is not None and reverse is not None:
-                    if not reverse:
-                        ratio = -ratio
-
+                if relation_type == "SCREW":
                     print(
-                        success(
-                            f"+ Found relation {relation_name} mating {mated_dofs} with ratio {ratio}"
+                        warning(
+                            f"WARNING: Screw relation {relation_name} is not supported; ignoring it"
                         )
                     )
-                    if mated_dofs[1] in self.relations:
+                    continue
+
+                if relation_type not in ("GEAR", "RACK_AND_PINION", "LINEAR"):
+                    print(
+                        warning(
+                            f"WARNING: Relation {relation_name} has unsupported type "
+                            f"{relation_type!r}; ignoring it"
+                        )
+                    )
+                    continue
+
+                if (
+                    mated_dofs is None
+                    or reverse is None
+                    or (relation_type != "RACK_AND_PINION" and ratio is None)
+                ):
+                    print(
+                        warning(
+                            f"WARNING: Relation {relation_name} is missing required "
+                            "mate or parameter data; ignoring it"
+                        )
+                    )
+                    continue
+
+                dof_by_name = {dof.name: dof for dof in self.dofs}
+                first = dof_by_name.get(mated_dofs[0])
+                second = dof_by_name.get(mated_dofs[1])
+                if first is None or second is None:
+                    print(
+                        warning(
+                            f"WARNING: Relation {relation_name} refers to a DOF "
+                            "that is not in the exported assembly; ignoring it"
+                        )
+                    )
+                    continue
+
+                multiplier = ratio
+                if relation_type == "GEAR":
+                    rotational = (Joint.REVOLUTE, Joint.CONTINUOUS)
+                    if (
+                        first.joint_type not in rotational
+                        or second.joint_type not in rotational
+                    ):
                         print(
                             warning(
-                                f"Multiple relations found with {mated_dofs[1]} as target"
+                                f"WARNING: Gear relation {relation_name} must connect "
+                                "two rotational DOFs; ignoring it"
                             )
                         )
+                        continue
+                elif relation_type == "LINEAR":
+                    if (
+                        first.joint_type != Joint.PRISMATIC
+                        or second.joint_type != Joint.PRISMATIC
+                    ):
+                        print(
+                            warning(
+                                f"WARNING: Linear relation {relation_name} must connect "
+                                "two linear DOFs; ignoring it"
+                            )
+                        )
+                        continue
+                elif relation_type == "RACK_AND_PINION":
+                    if length is None:
+                        print(
+                            warning(
+                                f"WARNING: Rack and pinion relation {relation_name} "
+                                "has no distance-per-revolution; ignoring it"
+                            )
+                        )
+                        continue
+                    # Onshape stores the linear travel for one full turn.
+                    # Joint coordinates use radians and meters, so convert
+                    # distance/revolution to distance/radian. The ratio
+                    # parameter is not the travel-per-revolution parameter.
+                    multiplier = length / (2 * np.pi)
 
-                    self.relations[mated_dofs[1]] = [mated_dofs[0], ratio]
+                    # The rotational DOF is the independent coordinate and
+                    # the linear DOF is the dependent coordinate, regardless
+                    # of the order in which Onshape returns the mates.
+                    if (
+                        first.joint_type in (Joint.REVOLUTE, Joint.CONTINUOUS)
+                        and second.joint_type == Joint.PRISMATIC
+                    ):
+                        pass
+                    elif (
+                        second.joint_type in (Joint.REVOLUTE, Joint.CONTINUOUS)
+                        and first.joint_type == Joint.PRISMATIC
+                    ):
+                        mated_dofs.reverse()
+                    else:
+                        print(
+                            warning(
+                                f"WARNING: Rack and pinion relation {relation_name} "
+                                "must connect one rotational and one linear DOF; ignoring it"
+                            )
+                        )
+                        continue
+
+                # Onshape's unchecked direction couples the two coordinates
+                # in opposite directions; checked direction uses the same sign.
+                if not reverse:
+                    multiplier = -multiplier
+
+                target, source = mated_dofs[1], mated_dofs[0]
+                print(
+                    success(
+                        f"+ Found relation {relation_name} ({relation_type}) "
+                        f"mating {[source, target]} with multiplier {multiplier}"
+                    )
+                )
+                self.relations.setdefault(target, []).append(
+                    (source, multiplier, relation_type)
+                )
 
     def _duplicate_suffixes(self, group: list[DOF]) -> list[str]:
         """
@@ -1357,10 +1472,10 @@ class Assembly:
         if final_names:
             self.relations = {
                 final_names.get(target, target): [
-                    final_names.get(source, source),
-                    ratio,
+                    (final_names.get(source, source), multiplier, relation_type)
+                    for source, multiplier, relation_type in relations
                 ]
-                for target, (source, ratio) in self.relations.items()
+                for target, relations in self.relations.items()
             }
 
     def read_boolean_parameter(

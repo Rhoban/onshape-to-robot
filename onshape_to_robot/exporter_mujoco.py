@@ -114,7 +114,7 @@ class ExporterMuJoCo(Exporter):
                 continue
 
             # Suppose joints with relation equality is not actuated, unless specified
-            guess_actuated = joint.relation is None
+            guess_actuated = not joint.relations
 
             if (
                 joint.properties.get("actuated", guess_actuated)
@@ -185,9 +185,9 @@ class ExporterMuJoCo(Exporter):
                 )
 
         for joint in robot.joints:
-            if joint.relation is not None:
+            for relation in joint.relations:
                 self.append(
-                    f'<joint joint1="{xml_escape(joint.name)}" joint2="{xml_escape(joint.relation.source_joint)}" polycoef="0 {self.config.round(joint.relation.ratio)} 0 0 0" />'
+                    f'<joint joint1="{xml_escape(joint.name)}" joint2="{xml_escape(relation.source_joint)}" polycoef="0 {self.config.round(relation.ratio)} 0 0 0" />'
                 )
 
         self.append("</equality>")

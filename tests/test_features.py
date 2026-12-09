@@ -111,6 +111,46 @@ def test_gear_relations(tmp_path):
     }
 
 
+def test_rack_and_pinion_and_linear_relations(tmp_path, capsys):
+    """Exercise captured relation features through the normal export pipeline."""
+    urdf = urdf_joints(export(tmp_path / "urdf", "relations", "urdf"))
+    rack_mimic = urdf["rack"].find("mimic")
+    assert rack_mimic.get("joint") == "pinion"
+    assert float(rack_mimic.get("multiplier")) == pytest.approx(
+        -0.15957296 / (2 * np.pi)
+    )
+    secondary_mimic = urdf["secondary"].find("mimic")
+    assert secondary_mimic.get("joint") == "pinion"
+    assert float(secondary_mimic.get("multiplier")) == pytest.approx(-2.0)
+    assert "URDF can only express one mimic relation for rack" in capsys.readouterr().out
+
+    sdf_path = export(tmp_path / "sdf", "relations", "sdf")
+    sdf_root = ET.parse(sdf_path).getroot()
+    rack = next(joint for joint in sdf_root.iter("joint") if joint.get("name") == "rack")
+    rack_mimic = rack.find("axis/mimic")
+    assert rack_mimic.get("joint") == "pinion"
+    assert float(rack_mimic.find("multiplier").text) == pytest.approx(
+        -0.15957296 / (2 * np.pi)
+    )
+    assert "SDF can only express one mimic relation for rack" in capsys.readouterr().out
+
+    mujoco_path = export(tmp_path / "mujoco", "relations", "mujoco")
+    mujoco_root = ET.parse(mujoco_path).getroot()
+    equalities = {
+        (joint.get("joint1"), joint.get("joint2")): float(
+            joint.get("polycoef").split()[1]
+        )
+        for joint in mujoco_root.iter("joint")
+        if joint.get("joint1")
+    }
+    assert equalities == {
+        ("rack", "pinion"): pytest.approx(-0.15957296 / (2 * np.pi)),
+        ("rack", "upper_rack"): pytest.approx(0.5),
+        ("secondary", "pinion"): pytest.approx(-2.0),
+    }
+    load_mujoco(mujoco_path)
+
+
 def test_fixed_joint_and_merged_bodies(tmp_path):
     """
     dof_fixed_block is a fixed joint, while the parts attached with fix_spacer

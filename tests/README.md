@@ -38,7 +38,9 @@ The other tests use the same recorded robots:
 - `tests/test_regressions.py` contains a test for each fixed bug, reproducing
   its situation (on a robot built in Python, or on a recorded robot).
 - `tests/test_features.py` checks explicitly the behaviors on the "features"
-  document (relations, closures, configured limits...).
+  document (relations, closures, configured limits...) and replays a captured
+  Onshape relation response for Gear, Rack and Pinion, and Linear. Screw
+  relations are intentionally unsupported.
 
 Some tests need an external tool and are skipped when it is not installed:
 MuJoCo (`pip install mujoco`), CoACD (`pip install coacd trimesh`), OpenSCAD

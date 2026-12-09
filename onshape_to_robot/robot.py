@@ -83,12 +83,18 @@ class Link:
 
 class Relation:
     """
-    Represents a relation (for example a gear) with a source joint
+    Represents a scalar relation with a source joint
     """
 
-    def __init__(self, source_joint: str, ratio: float):
+    def __init__(
+        self,
+        source_joint: str,
+        ratio: float,
+        relation_type: str = "GEAR",
+    ):
         self.source_joint: str = source_joint
         self.ratio: float = ratio
+        self.relation_type: str = relation_type
 
 
 class Joint:
@@ -122,7 +128,23 @@ class Joint:
         self.limits: tuple[float, float] | None = limits
         self.axis: np.ndarray = axis
         self.T_world_joint: np.ndarray = T_world_joint
-        self.relation: Relation | None = None
+        self.relations: list[Relation] = []
+
+    @property
+    def relation(self) -> Relation | None:
+        """
+        Backwards-compatible access to a joint's single relation.
+
+        A joint with multiple constraints has no unambiguous singular
+        relation; callers should use ``relations`` in that case.
+        """
+        if len(self.relations) == 1:
+            return self.relations[0]
+        return None
+
+    @relation.setter
+    def relation(self, value: Relation | None):
+        self.relations = [] if value is None else [value]
 
 
 class Closure:
