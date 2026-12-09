@@ -1166,166 +1166,193 @@ class Assembly:
 
     def find_relations(self):
         """
-        Finding relations features in the assembly
+        Find supported relations and associate them with their target DOFs.
         """
+        dofs_by_name = {dof.name: dof for dof in self.dofs}
         for feature in self.features["features"]:
-            if feature["typeName"] == "BTMMateRelation":
-                relation_name = feature["message"]["name"]
-                relation_type = None
-                mated_dofs = None
-                ratio = None
-                length = None
-                reverse = None
-                for parameter in feature["message"]["parameters"]:
-                    message = parameter["message"]
-                    parameter_id = message["parameterId"]
-                    if parameter_id == "relationType":
-                        relation_type = message["value"]
-                    elif parameter_id == "matesQuery":
-                        queries = message.get("queries", [])
-                        if len(queries) == 2:
-                            dof_names = []
-                            for query in queries:
-                                dof_feature = self.get_feature_by_id(
-                                    query["message"]["featureId"]
-                                )
-                                if dof_feature is None:
-                                    dof_names = []
-                                    break
-                                dof_name = dof_feature["message"]["name"]
-                                if not dof_name.startswith("dof_"):
-                                    dof_names = []
-                                    break
-                                dof_names.append(dof_name[4:])
-                            if len(dof_names) == 2:
-                                mated_dofs = dof_names
-                    elif parameter_id == "relationRatio":
-                        ratio = self.read_expression(message["expression"])
-                    elif parameter_id == "relationLength":
-                        length = self.read_expression(message["expression"])
-                    elif parameter_id == "reverseDirection":
-                        reverse = message["value"]
+            if feature.get("typeName") != "BTMMateRelation":
+                continue
 
-                if relation_type == "SCREW":
-                    print(
-                        warning(
-                            f"WARNING: Screw relation {relation_name} is not supported; ignoring it"
-                        )
-                    )
-                    continue
+            parsed = self._parse_relation_feature(feature, dofs_by_name)
+            if parsed is None:
+                continue
 
-                if relation_type not in ("GEAR", "RACK_AND_PINION", "LINEAR"):
-                    print(
-                        warning(
-                            f"WARNING: Relation {relation_name} has unsupported type "
-                            f"{relation_type!r}; ignoring it"
-                        )
-                    )
-                    continue
+            relation_type, source, target, multiplier = parsed
+            relation_name = feature["message"]["name"]
+            print(
+                success(
+                    f"+ Found relation {relation_name} ({relation_type}) "
+                    f"mating {[source, target]} with multiplier {multiplier}"
+                )
+            )
+            self.relations.setdefault(target, []).append(
+                (source, multiplier, relation_type)
+            )
 
-                if (
-                    mated_dofs is None
-                    or reverse is None
-                    or (relation_type != "RACK_AND_PINION" and ratio is None)
-                ):
-                    print(
-                        warning(
-                            f"WARNING: Relation {relation_name} is missing required "
-                            "mate or parameter data; ignoring it"
-                        )
-                    )
-                    continue
+    def _parse_relation_feature(
+        self, feature: dict, dofs_by_name: dict[str, DOF]
+    ) -> tuple[str, str, str, float] | None:
+        """Parse one Onshape relation into (type, source, target, multiplier)."""
+        message = feature["message"]
+        relation_name = message["name"]
+        parameters = {
+            parameter["message"]["parameterId"]: parameter["message"]
+            for parameter in message.get("parameters", [])
+        }
+        relation_type = parameters.get("relationType", {}).get("value")
 
-                dof_by_name = {dof.name: dof for dof in self.dofs}
-                first = dof_by_name.get(mated_dofs[0])
-                second = dof_by_name.get(mated_dofs[1])
-                if first is None or second is None:
-                    print(
-                        warning(
-                            f"WARNING: Relation {relation_name} refers to a DOF "
-                            "that is not in the exported assembly; ignoring it"
-                        )
-                    )
-                    continue
+        if relation_type == "SCREW":
+            print(
+                warning(
+                    f"WARNING: Screw relation {relation_name} is not supported; ignoring it"
+                )
+            )
+            return None
+        if relation_type not in ("GEAR", "RACK_AND_PINION", "LINEAR"):
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} has unsupported type "
+                    f"{relation_type!r}; ignoring it"
+                )
+            )
+            return None
 
-                multiplier = ratio
-                if relation_type == "GEAR":
-                    rotational = (Joint.REVOLUTE, Joint.CONTINUOUS)
-                    if (
-                        first.joint_type not in rotational
-                        or second.joint_type not in rotational
-                    ):
-                        print(
-                            warning(
-                                f"WARNING: Gear relation {relation_name} must connect "
-                                "two rotational DOFs; ignoring it"
-                            )
-                        )
-                        continue
-                elif relation_type == "LINEAR":
-                    if (
-                        first.joint_type != Joint.PRISMATIC
-                        or second.joint_type != Joint.PRISMATIC
-                    ):
-                        print(
-                            warning(
-                                f"WARNING: Linear relation {relation_name} must connect "
-                                "two linear DOFs; ignoring it"
-                            )
-                        )
-                        continue
-                elif relation_type == "RACK_AND_PINION":
-                    if length is None:
-                        print(
-                            warning(
-                                f"WARNING: Rack and pinion relation {relation_name} "
-                                "has no distance-per-revolution; ignoring it"
-                            )
-                        )
-                        continue
-                    # Onshape stores the linear travel for one full turn.
-                    # Joint coordinates use radians and meters, so convert
-                    # distance/revolution to distance/radian. The ratio
-                    # parameter is not the travel-per-revolution parameter.
-                    multiplier = length / (2 * np.pi)
+        mate_queries = parameters.get("matesQuery", {}).get("queries", [])
+        mate_names = []
+        if len(mate_queries) == 2:
+            for query in mate_queries:
+                dof_feature = self.get_feature_by_id(
+                    query["message"]["featureId"]
+                )
+                if dof_feature is None:
+                    mate_names = []
+                    break
+                dof_name = dof_feature["message"]["name"]
+                if not dof_name.startswith("dof_"):
+                    mate_names = []
+                    break
+                mate_names.append(dof_name[4:])
 
-                    # The rotational DOF is the independent coordinate and
-                    # the linear DOF is the dependent coordinate, regardless
-                    # of the order in which Onshape returns the mates.
-                    if (
-                        first.joint_type in (Joint.REVOLUTE, Joint.CONTINUOUS)
-                        and second.joint_type == Joint.PRISMATIC
-                    ):
-                        pass
-                    elif (
-                        second.joint_type in (Joint.REVOLUTE, Joint.CONTINUOUS)
-                        and first.joint_type == Joint.PRISMATIC
-                    ):
-                        mated_dofs.reverse()
-                    else:
-                        print(
-                            warning(
-                                f"WARNING: Rack and pinion relation {relation_name} "
-                                "must connect one rotational and one linear DOF; ignoring it"
-                            )
-                        )
-                        continue
+        if len(mate_names) != 2:
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} is missing required "
+                    "mate or parameter data; ignoring it"
+                )
+            )
+            return None
 
-                # Onshape's unchecked direction couples the two coordinates
-                # in opposite directions; checked direction uses the same sign.
-                if not reverse:
-                    multiplier = -multiplier
+        endpoints = self._relation_endpoints(
+            relation_name, relation_type, mate_names, dofs_by_name
+        )
+        if endpoints is None:
+            return None
+        source, target = endpoints
 
-                target, source = mated_dofs[1], mated_dofs[0]
+        multiplier = self._relation_multiplier(
+            relation_name, relation_type, parameters
+        )
+        if multiplier is None:
+            return None
+
+        return relation_type, source, target, multiplier
+
+    def _relation_endpoints(
+        self,
+        relation_name: str,
+        relation_type: str,
+        mate_names: list[str],
+        dofs_by_name: dict[str, DOF],
+    ) -> tuple[str, str] | None:
+        """Validate endpoint DOF types and return them in source-target order."""
+        first_name, second_name = mate_names
+        first = dofs_by_name.get(first_name)
+        second = dofs_by_name.get(second_name)
+        if first is None or second is None:
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} refers to a DOF "
+                    "that is not in the exported assembly; ignoring it"
+                )
+            )
+            return None
+
+        rotational = (Joint.REVOLUTE, Joint.CONTINUOUS)
+        if relation_type == "GEAR":
+            valid = first.joint_type in rotational and second.joint_type in rotational
+            relation_label = "Gear"
+            message = "must connect two rotational DOFs"
+        elif relation_type == "LINEAR":
+            valid = (
+                first.joint_type == Joint.PRISMATIC
+                and second.joint_type == Joint.PRISMATIC
+            )
+            relation_label = "Linear"
+            message = "must connect two linear DOFs"
+        else:
+            first_is_rotational = first.joint_type in rotational
+            second_is_rotational = second.joint_type in rotational
+            first_is_linear = first.joint_type == Joint.PRISMATIC
+            second_is_linear = second.joint_type == Joint.PRISMATIC
+            if first_is_rotational and second_is_linear:
+                return first_name, second_name
+            if second_is_rotational and first_is_linear:
+                return second_name, first_name
+            valid = False
+            relation_label = "Rack and pinion"
+            message = "must connect one rotational and one linear DOF"
+
+        if not valid:
+            print(
+                warning(
+                    f"WARNING: {relation_label} relation "
+                    f"{relation_name} {message}; ignoring it"
+                )
+            )
+            return None
+        return first_name, second_name
+
+    def _relation_multiplier(
+        self, relation_name: str, relation_type: str, parameters: dict
+    ) -> float | None:
+        """Read and sign the relation multiplier in robot joint coordinates."""
+        if relation_type == "RACK_AND_PINION":
+            length = parameters.get("relationLength")
+            if length is None:
                 print(
-                    success(
-                        f"+ Found relation {relation_name} ({relation_type}) "
-                        f"mating {[source, target]} with multiplier {multiplier}"
+                    warning(
+                        f"WARNING: Rack and pinion relation {relation_name} "
+                        "has no distance-per-revolution; ignoring it"
                     )
                 )
-                self.relations.setdefault(target, []).append(
-                    (source, multiplier, relation_type)
+                return None
+            # Onshape stores distance per full turn; joint coordinates use
+            # meters and radians.
+            multiplier = self.read_expression(length["expression"]) / (2 * np.pi)
+        else:
+            ratio = parameters.get("relationRatio")
+            if ratio is None:
+                print(
+                    warning(
+                        f"WARNING: Relation {relation_name} is missing required "
+                        "mate or parameter data; ignoring it"
+                    )
                 )
+                return None
+            multiplier = self.read_expression(ratio["expression"])
+
+        reverse = parameters.get("reverseDirection", {}).get("value")
+        if reverse is None:
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} is missing required "
+                    "mate or parameter data; ignoring it"
+                )
+            )
+            return None
+
+        # Onshape's unchecked direction couples opposite signs.
+        return multiplier if reverse else -multiplier
 
     def _duplicate_suffixes(self, group: list[DOF]) -> list[str]:
         """
