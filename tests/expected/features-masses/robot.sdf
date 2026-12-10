@@ -43,7 +43,7 @@
       </collision>
     </link>
     <!-- Link material -->
-    <link name="material">
+    <link name="material_link">
       <inertial>
         <pose>0 -0 0.02 0 0 0</pose>
         <mass>0.1728</mass>
@@ -59,7 +59,7 @@
       <pose relative_to="material">0 0 0 0 -0 0</pose>
       <!-- Part material -->
       <visual name="material_visual_mesh_1">
-        <pose relative_to="material">-0.0094578 0.13383 0 0 -0 2.7485</pose>
+        <pose relative_to="material_link">-0.0094578 0.13383 0 0 -0 2.7485</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_features_masses_sd0/assets/material.stl</uri>
@@ -73,7 +73,7 @@
         </material>
       </visual>
       <collision name="material_collision_mesh_2">
-        <pose relative_to="material">-0.0094578 0.13383 0 0 -0 2.7485</pose>
+        <pose relative_to="material_link">-0.0094578 0.13383 0 0 -0 2.7485</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_features_masses_sd0/assets/material.stl</uri>
@@ -85,7 +85,7 @@
     <joint name="material" type="revolute">
       <pose relative_to="mass_base">0 0 0 3.14159 -0 0</pose>
       <parent>mass_base</parent>
-      <child>material</child>
+      <child>material_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>
@@ -101,7 +101,7 @@
       </axis>
     </joint>
     <!-- Link no_material -->
-    <link name="no_material">
+    <link name="no_material_link">
       <inertial>
         <pose>0 0 0 0 0 0</pose>
         <mass>1e-09</mass>
@@ -117,7 +117,7 @@
       <pose relative_to="no_material">0 0 0 0 -0 0</pose>
       <!-- Part no_material -->
       <visual name="no_material_visual_mesh_1">
-        <pose relative_to="no_material">0.0459659 0.110847 0 0 -0 2.7485</pose>
+        <pose relative_to="no_material_link">0.0459659 0.110847 0 0 -0 2.7485</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_features_masses_sd0/assets/no_material.stl</uri>
@@ -131,7 +131,7 @@
         </material>
       </visual>
       <collision name="no_material_collision_mesh_2">
-        <pose relative_to="no_material">0.0459659 0.110847 0 0 -0 2.7485</pose>
+        <pose relative_to="no_material_link">0.0459659 0.110847 0 0 -0 2.7485</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_features_masses_sd0/assets/no_material.stl</uri>
@@ -143,7 +143,7 @@
     <joint name="no_material" type="revolute">
       <pose relative_to="mass_base">0 0 0 3.14159 -0 0</pose>
       <parent>mass_base</parent>
-      <child>no_material</child>
+      <child>no_material_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>
@@ -159,7 +159,7 @@
       </axis>
     </joint>
     <!-- Link override_mass -->
-    <link name="override_mass">
+    <link name="override_mass_link">
       <inertial>
         <pose>-0 -0 0.02 0 0 0</pose>
         <mass>1.5</mass>
@@ -175,7 +175,7 @@
       <pose relative_to="override_mass">0 0 0 0 -0 0</pose>
       <!-- Part override_mass -->
       <visual name="override_mass_visual_mesh_1">
-        <pose relative_to="override_mass">0.10139 0.0878644 0 0 -0 2.7485</pose>
+        <pose relative_to="override_mass_link">0.10139 0.0878644 0 0 -0 2.7485</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_features_masses_sd0/assets/override_mass.stl</uri>
@@ -189,7 +189,7 @@
         </material>
       </visual>
       <collision name="override_mass_collision_mesh_2">
-        <pose relative_to="override_mass">0.10139 0.0878644 0 0 -0 2.7485</pose>
+        <pose relative_to="override_mass_link">0.10139 0.0878644 0 0 -0 2.7485</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_features_masses_sd0/assets/override_mass.stl</uri>
@@ -201,7 +201,7 @@
     <joint name="override_mass" type="revolute">
       <pose relative_to="mass_base">0 0 0 3.14159 -0 0</pose>
       <parent>mass_base</parent>
-      <child>override_mass</child>
+      <child>override_mass_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>
@@ -217,7 +217,7 @@
       </axis>
     </joint>
     <!-- Link material_override -->
-    <link name="material_override">
+    <link name="material_override_link">
       <inertial>
         <pose>0 -0 0.02 0 0 0</pose>
         <mass>2</mass>
@@ -233,7 +233,7 @@
       <pose relative_to="material_override">0 0 0 0 -0 0</pose>
       <!-- Part material_override -->
       <visual name="material_override_visual_mesh_1">
-        <pose relative_to="material_override">0.156813 0.0648815 0 0 -0 2.7485</pose>
+        <pose relative_to="material_override_link">0.156813 0.0648815 0 0 -0 2.7485</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_features_masses_sd0/assets/material_override.stl</uri>
@@ -247,7 +247,7 @@
         </material>
       </visual>
       <collision name="material_override_collision_mesh_2">
-        <pose relative_to="material_override">0.156813 0.0648815 0 0 -0 2.7485</pose>
+        <pose relative_to="material_override_link">0.156813 0.0648815 0 0 -0 2.7485</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_features_masses_sd0/assets/material_override.stl</uri>
@@ -259,7 +259,7 @@
     <joint name="material_override" type="revolute">
       <pose relative_to="mass_base">0 0 0 3.14159 -0 0</pose>
       <parent>mass_base</parent>
-      <child>material_override</child>
+      <child>material_override_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>

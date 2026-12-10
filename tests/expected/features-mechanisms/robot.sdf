@@ -143,7 +143,7 @@
       </collision>
     </link>
     <!-- Joint from base to wheel -->
-    <joint name="left_wheel" type="continuous">
+    <joint name="left_wheel" type="revolute">
       <pose relative_to="base">0.423503 -0.0217619 -0.063 1.5708 -0 0.2</pose>
       <parent>base</parent>
       <child>wheel</child>

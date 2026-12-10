@@ -94,9 +94,9 @@
     <position class="test_export_features_closures_2" name="arm_slider" joint="arm_slider"/>
   </actuator>
   <equality>
-    <weld site1="closing_fastened_1" site2="closing_fastened_2"/>
-    <connect site1="closing_revolute_1" site2="closing_revolute_2"/>
-    <connect site1="closing_revolute_1_z" site2="closing_revolute_2_z"/>
-    <connect site1="closing_ball_1" site2="closing_ball_2"/>
+    <weld site1="closing_fastened_1" site2="closing_fastened_2" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <connect site1="closing_revolute_1" site2="closing_revolute_2" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <connect site1="closing_revolute_1_z" site2="closing_revolute_2_z" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <connect site1="closing_ball_1" site2="closing_ball_2" solref="0.004 1" solimp="0.99 0.999 0.001"/>
   </equality>
 </mujoco>

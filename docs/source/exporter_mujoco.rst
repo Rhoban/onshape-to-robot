@@ -15,6 +15,7 @@ MuJoCo is a standard physics simulator, coming with an extensive description for
   * If the loop is achieved using a ``fixed`` connector, a ``weld`` constraint will be added.
   * If a ``ball`` joint is used, a ``connect`` constraint will be added
   * If a ``revolute`` joint is used, two ``connect`` constraints will be used
+  * These constraints, and the ones of the relations (gears...), are stiffer than the MuJoCo defaults, see :ref:`equalities <mujoco-equalities>`
 
 * Additionally to the ``robot.xml`` file, a ``scene.xml`` file will be produced, adding floor and lighting useful for testing purpose.
 
@@ -162,12 +163,43 @@ The properties are written as attributes of the ``<geom ...>`` tag, and **overri
 
     Lists are only supported by the MuJoCo export: the URDF and SDF exports fail with an explicit message.
 
+.. _mujoco-equalities:
+
 ``equalities`` *(default: {})*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-This entry allows to override the equality attributes of the MuJoCo XML file. The key should be the equality name (which might contains wildcards ``*``), and the value should be a dictionary of attributes.
+This entry allows to override the attributes of the equality constraints of the MuJoCo XML file: the closing constraints of the :ref:`kinematic loops <kinematic-loops>`, and the relations (gears...). The key is matched against the names of both sites of a closing constraint (e.g. ``closing_branch*``), or both joints of a relation, and might contain wildcards ``*``. The value is a dictionary of attributes, overriding the default ones (``null`` removes an attribute).
 
-This can be used to adjust the ``solref`` and ``solimp`` attributes of the equality constraints.
+This is used to adjust the ``solref`` and ``solimp`` attributes, which define how stiff the constraints are.
+
+**Default values:** MuJoCo constraints are always slightly soft. With the MuJoCo default values (``solref="0.02 1"``, ``solimp="0.9 0.95 0.001"``), closed loops drift by about 1 cm under gravity (e.g. the parallel mechanisms of the tests, after a few seconds of simulation), while the real parts can't move apart. onshape-to-robot writes stiffer values by default:
+
+.. code-block:: xml
+
+    solref="0.004 1" solimp="0.99 0.999 0.001"
+
+The maximum drift of the closed loops measured on the test robots (scene with a floor, 2 seconds of simulation):
+
+=====================================================================  ==========  ===========
+Values                                                                 orbita      spm
+=====================================================================  ==========  ===========
+MuJoCo defaults (``solref="0.02 1"``)                                  8.4 mm      10 mm
+``solref="0.004 1"``                                                   0.59 mm     0.49 mm
+``solref="0.004 1" solimp="0.99 0.999 0.001"`` (default)               0.075 mm    0.047 mm
+``solref="0.002 1"`` and a time step of 1 ms                           0.021 mm    0.012 mm
+=====================================================================  ==========  ===========
+
+.. note::
+
+    The first value of ``solref`` is a time constant, which MuJoCo raises to twice the simulation time step if it is lower (0.004 s with the default time step of 2 ms). To make the constraints even stiffer, reduce the time step (``<option timestep="0.001"/>``, e.g. with :ref:`additional_xml <mujoco-additional-xml>`) and the time constant together.
+
+    The export warns when a time constant is below twice the default time step, or when it is above 0.01 s (closed loops can then drift by several millimeters).
+
+.. versionchanged:: 1.10.0
+
+    The constraints were written with the MuJoCo default values (soft) before.
+
+.. _mujoco-additional-xml:
 
 ``additional_xml`` *(default: "")*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
