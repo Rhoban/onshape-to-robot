@@ -1,6 +1,6 @@
 <?xml version="1.0" ?>
 <!-- Generated using onshape-to-robot -->
-<!-- Onshape document_id: e91e36c63cca54bfbdc0405b / version_id: 98796720d45c578bb7d86f72 -->
+<!-- Onshape document_id: b3886d824a80f55f2da14085 / version_id: a88e6d9769f85a6623ed860d -->
 <robot name="test_export_relations_urdf_0">
   <!-- Link body -->
   <link name="body">
@@ -129,7 +129,7 @@
     <inertial>
       <origin xyz="-0 0 -0.0508" rpy="0 0 0"/>
       <mass value="0.0172392"/>
-      <inertia ixx="1.50611e-05" ixy="-0" ixz="-0" iyy="1.50611e-05" iyz="0" izz="4.63418e-07"/>
+      <inertia ixx="1.50611e-05" ixy="0" ixz="-0" iyy="1.50611e-05" iyz="0" izz="4.63418e-07"/>
     </inertial>
     <!-- Part rack_2 -->
     <visual>

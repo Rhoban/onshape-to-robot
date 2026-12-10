@@ -1,6 +1,6 @@
 <?xml version="1.0" ?>
 <!-- Generated using onshape-to-robot -->
-<!-- Onshape document_id: e91e36c63cca54bfbdc0405b / version_id: 98796720d45c578bb7d86f72 -->
+<!-- Onshape document_id: b3886d824a80f55f2da14085 / version_id: a88e6d9769f85a6623ed860d -->
 <sdf version="1.7">
   <model name="test_export_relations_sdf_0">
     <!-- Link body -->
@@ -229,7 +229,7 @@
         <mass>0.0172392</mass>
         <inertia>
           <ixx>1.50611e-05</ixx>
-          <ixy>-0</ixy>
+          <ixy>0</ixy>
           <ixz>-0</ixz>
           <iyy>1.50611e-05</iyy>
           <iyz>0</iyz>

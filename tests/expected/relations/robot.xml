@@ -1,6 +1,6 @@
 <?xml version="1.0" ?>
 <!-- Generated using onshape-to-robot -->
-<!-- Onshape document_id: e91e36c63cca54bfbdc0405b / version_id: 98796720d45c578bb7d86f72 -->
+<!-- Onshape document_id: b3886d824a80f55f2da14085 / version_id: a88e6d9769f85a6623ed860d -->
 <mujoco model="test_export_relations_mujoco_0">
   <compiler angle="radian" meshdir="assets" autolimits="true"/>
   <default>
@@ -54,10 +54,10 @@
       <body name="rack_2" pos="-0.0583667 0.0196261 0.0744795" quat="0.499992 -0.499992 -0.500008 0.500008">
         <!-- Joint from body to rack_2 -->
         <joint axis="0 0 1" name="upper_rack" type="slide" range="-0.149746677309 0.002653322691"/>
-        <inertial pos="-0 0 -0.0508" mass="0.0172392" fullinertia="1.50611e-05 1.50611e-05 4.63418e-07 -0 -0 0"/>
+        <inertial pos="-0 0 -0.0508" mass="0.0172392" fullinertia="1.50611e-05 1.50611e-05 4.63418e-07 0 -0 0"/>
         <!-- Part rack_2 -->
-        <geom type="mesh" class="visual" pos="-0 0 -0.0508" quat="1 -0 -0 0" mesh="rack" material="rack_material"/>
-        <geom type="mesh" class="collision" pos="-0 0 -0.0508" quat="1 -0 -0 0" mesh="rack" material="rack_material"/>
+        <geom type="mesh" class="visual" pos="-0 0 -0.0508" quat="1 0 -0 -0" mesh="rack" material="rack_material"/>
+        <geom type="mesh" class="collision" pos="-0 0 -0.0508" quat="1 0 -0 -0" mesh="rack" material="rack_material"/>
       </body>
     </body>
   </worldbody>

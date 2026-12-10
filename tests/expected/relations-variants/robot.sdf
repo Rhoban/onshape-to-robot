@@ -1,0 +1,284 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<!-- Onshape document_id: b3886d824a80f55f2da14085 / version_id: a88e6d9769f85a6623ed860d -->
+<sdf version="1.7">
+  <model name="test_export_relations_variants1">
+    <!-- Link body -->
+    <link name="body">
+      <inertial>
+        <pose>-0.0107354 0.000749501 0.026346 0 0 0</pose>
+        <mass>0.716096</mass>
+        <inertia>
+          <ixx>0.000554147</ixx>
+          <ixy>6.94406e-06</ixy>
+          <ixz>1.77834e-05</ixz>
+          <iyy>0.00157193</iyy>
+          <iyz>-5.92722e-06</iyz>
+          <izz>0.00170591</izz>
+        </inertia>
+      </inertial>
+      <pose>0 0 0 0 -0 0</pose>
+      <!-- Part body -->
+      <visual name="body_visual_mesh_1">
+        <pose relative_to="body">-0.0102195 0.000577539 0.0259075 -1.2e-11 1.101e-09 1.57083</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/body.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.615686 0.811765 0.929412 1</ambient>
+          <diffuse>0.615686 0.811765 0.929412 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="body_collision_mesh_2">
+        <pose relative_to="body">-0.0102195 0.000577539 0.0259075 -1.2e-11 1.101e-09 1.57083</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/body.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Link pinion -->
+    <link name="pinion">
+      <inertial>
+        <pose>-9.2759e-05 0.000158606 -0.00635 0 0 0</pose>
+        <mass>0.00662445</mass>
+        <inertia>
+          <ixx>3.54127e-07</ixx>
+          <ixy>-4.539e-09</ixy>
+          <ixz>-0</ixz>
+          <iyy>3.59234e-07</iyy>
+          <iyz>0</iyz>
+          <izz>5.35284e-07</izz>
+        </inertia>
+      </inertial>
+      <pose relative_to="pinion">0 0 0 0 -0 0</pose>
+      <!-- Part pinion -->
+      <visual name="pinion_visual_mesh_1">
+        <pose relative_to="pinion">0 -0 -0.00635 1.5708 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/pinion.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.615686 0.811765 0.929412 1</ambient>
+          <diffuse>0.615686 0.811765 0.929412 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="pinion_collision_mesh_2">
+        <pose relative_to="pinion">0 -0 -0.00635 1.5708 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/pinion.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Joint from body to pinion -->
+    <joint name="pinion" type="revolute">
+      <pose relative_to="body">-0.0102195 0.000577539 0.0554295 3.14159 1.101e-09 1.57083</pose>
+      <parent>body</parent>
+      <child>pinion</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <effort>10</effort>
+          <velocity>10</velocity>
+          <lower>-3.14159265359</lower>
+          <upper>3.14159265359</upper>
+        </limit>
+        <dynamics>
+          <friction>0.0</friction>
+          <damping>0.0</damping>
+        </dynamics>
+      </axis>
+    </joint>
+    <!-- Link rack -->
+    <link name="rack">
+      <inertial>
+        <pose>-0 -0 -0.0508 0 0 0</pose>
+        <mass>0.0172392</mass>
+        <inertia>
+          <ixx>1.50611e-05</ixx>
+          <ixy>0</ixy>
+          <ixz>0</ixz>
+          <iyy>1.50611e-05</iyy>
+          <iyz>0</iyz>
+          <izz>4.63418e-07</izz>
+        </inertia>
+      </inertial>
+      <pose relative_to="rack">0 0 0 0 -0 0</pose>
+      <!-- Part rack -->
+      <visual name="rack_visual_mesh_1">
+        <pose relative_to="rack">-0 0 -0.0508 0 -0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/rack.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.615686 0.811765 0.929412 1</ambient>
+          <diffuse>0.615686 0.811765 0.929412 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="rack_collision_mesh_2">
+        <pose relative_to="rack">-0 0 -0.0508 0 -0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/rack.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Joint from body to rack -->
+    <joint name="rack" type="prismatic">
+      <pose relative_to="body">-0.06102 0.019626 0.0617795 1.5708 -1.101e-09 -1.57077</pose>
+      <parent>body</parent>
+      <child>rack</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <effort>10</effort>
+          <velocity>10</velocity>
+          <lower>-0.04572</lower>
+          <upper>0.0</upper>
+        </limit>
+        <mimic joint="pinion">
+          <multiplier>-0.025396825368</multiplier>
+        </mimic>
+        <dynamics>
+          <friction>0.0</friction>
+          <damping>0.0</damping>
+        </dynamics>
+      </axis>
+    </joint>
+    <!-- Link small_pinion -->
+    <link name="small_pinion">
+      <inertial>
+        <pose>-4.63795e-05 7.93028e-05 -0.00635 0 0 0</pose>
+        <mass>0.00165611</mass>
+        <inertia>
+          <ixx>3.8828e-08</ixx>
+          <ixy>-2.84e-10</ixy>
+          <ixz>-0</ixz>
+          <iyy>3.9147e-08</iyy>
+          <iyz>-0</iyz>
+          <izz>3.3455e-08</izz>
+        </inertia>
+      </inertial>
+      <pose relative_to="secondary">0 0 0 0 -0 0</pose>
+      <!-- Part small_pinion -->
+      <visual name="small_pinion_visual_mesh_1">
+        <pose relative_to="small_pinion">0 0 -0.00635 1.5708 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/small_pinion.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.615686 0.811765 0.929412 1</ambient>
+          <diffuse>0.615686 0.811765 0.929412 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="small_pinion_collision_mesh_2">
+        <pose relative_to="small_pinion">0 0 -0.00635 1.5708 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/small_pinion.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Joint from body to small_pinion -->
+    <joint name="secondary" type="revolute">
+      <pose relative_to="body">-0.0236894 -0.0128933 0.0554295 3.14159 1.101e-09 1.57083</pose>
+      <parent>body</parent>
+      <child>small_pinion</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <effort>10</effort>
+          <velocity>10</velocity>
+          <lower>-3.14159265359</lower>
+          <upper>3.14159265359</upper>
+        </limit>
+        <mimic joint="pinion">
+          <multiplier>-2.0</multiplier>
+        </mimic>
+        <dynamics>
+          <friction>0.0</friction>
+          <damping>0.0</damping>
+        </dynamics>
+      </axis>
+    </joint>
+    <!-- Link rack_2 -->
+    <link name="rack_2">
+      <inertial>
+        <pose>-0 0 0.0508 0 0 0</pose>
+        <mass>0.0172392</mass>
+        <inertia>
+          <ixx>1.50611e-05</ixx>
+          <ixy>-0</ixy>
+          <ixz>0</ixz>
+          <iyy>1.50611e-05</iyy>
+          <iyz>-0</iyz>
+          <izz>4.63418e-07</izz>
+        </inertia>
+      </inertial>
+      <pose relative_to="upper_rack">0 0 0 0 -0 0</pose>
+      <!-- Part rack_2 -->
+      <visual name="rack_2_visual_mesh_1">
+        <pose relative_to="rack_2">-0 0 0.0508 3.14159 -0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/rack.stl</uri>
+          </mesh>
+        </geometry>
+        <material>
+          <ambient>0.615686 0.811765 0.929412 1</ambient>
+          <diffuse>0.615686 0.811765 0.929412 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <emissive>0 0 0 0</emissive>
+        </material>
+      </visual>
+      <collision name="rack_2_collision_mesh_2">
+        <pose relative_to="rack_2">-0 0 0.0508 3.14159 -0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>model://test_export_relations_variants1/assets/rack.stl</uri>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+    <!-- Joint from body to rack_2 -->
+    <joint name="upper_rack" type="prismatic">
+      <pose relative_to="body">-0.06102 0.019626 0.0744795 1.5708 1.101e-09 1.57083</pose>
+      <parent>body</parent>
+      <child>rack_2</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit>
+          <effort>10</effort>
+          <velocity>10</velocity>
+          <lower>-0.0</lower>
+          <upper>0.1524</upper>
+        </limit>
+        <dynamics>
+          <friction>0.0</friction>
+          <damping>0.0</damping>
+        </dynamics>
+      </axis>
+    </joint>
+  </model>
+</sdf>
