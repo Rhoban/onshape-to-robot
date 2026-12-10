@@ -66,6 +66,8 @@ class DOF:
         self.limits: tuple | None = limits
         # Path of the sub-assembly instance the DOF comes from (None at the root)
         self.source_path: list[str] | None = None
+        # Feature id of the mate, for DOFs of the root assembly
+        self.feature_id: str | None = None
         self.axis: np.ndarray = axis
 
     def flip(self, flip_limits: bool = True):
@@ -129,9 +131,10 @@ class Assembly:
         self.link_names: dict[int, str] = {}
         # Path of the sub-assembly instance each link_ name comes from ([] at the root)
         self.link_name_paths: dict[int, list[str]] = {}
-        # Relations indexed by target DOF. A target can have multiple relation
-        # constraints, e.g. a rack driven by both a pinion and a linear mate.
-        self.relations: dict[str, list[tuple[str, float, str]]] = {}
+        # Relations indexed by target DOF, values are (source DOF, multiplier,
+        # relation type). DOF objects until the DOF names are final, then DOF
+        # names. A target can be driven by several relations.
+        self.relations: dict = {}
         # (path, subassembly data, name prefix) for each sub-assembly instance
         self.subassembly_instances: list[tuple[list[str], dict, str]] = []
         # Paths of the sub-assembly instances containing dof_ mates
@@ -822,6 +825,8 @@ class Assembly:
 
                 # Sub-assembly instance path the DOF comes from (None at the root)
                 dof.source_path = data.get("_path")
+                # Feature id of the mate, for the root mates (relations refer to it)
+                dof.feature_id = data.get("_feature_id")
                 self.dofs.append(dof)
 
         # Merging fixed links
@@ -1064,6 +1069,7 @@ class Assembly:
         for feature in self.assembly_data["rootAssembly"]["features"]:
             if feature["featureType"] == "mate" and not feature["suppressed"]:
                 data = feature["featureData"]
+                data["_feature_id"] = feature["id"]
 
                 if (
                     "matedEntities" not in data
@@ -1168,7 +1174,7 @@ class Assembly:
         resolved their values (in SI units) and their suppression for the
         configuration.
         """
-        dofs_by_name = {dof.name: dof for dof in self.dofs}
+        dofs_by_feature = {dof.feature_id: dof for dof in self.dofs if dof.feature_id}
         features = self.assembly_data["rootAssembly"]["features"]
         mate_names = {
             feature["id"]: feature["featureData"].get("name", "")
@@ -1178,7 +1184,7 @@ class Assembly:
             if feature["featureType"] != "mateRelation" or feature["suppressed"]:
                 continue
 
-            parsed = self._parse_relation_feature(feature, mate_names, dofs_by_name)
+            parsed = self._parse_relation_feature(feature, mate_names, dofs_by_feature)
             if parsed is None:
                 continue
 
@@ -1195,8 +1201,8 @@ class Assembly:
                 # relation closing a loop with two others
                 print(
                     warning(
-                        f"WARNING: Relation {relation_name} would make {source} and "
-                        f"{target} drive each other (redundant with other "
+                        f"WARNING: Relation {relation_name} would make {source.name} "
+                        f"and {target.name} drive each other (redundant with other "
                         "relations?); ignoring it"
                     )
                 )
@@ -1215,7 +1221,7 @@ class Assembly:
             print(
                 success(
                     f"+ Found relation {relation_name} ({relation_type}) "
-                    f"mating {[source, target]} with multiplier {multiplier}"
+                    f"mating {[source.name, target.name]} with multiplier {multiplier}"
                     + reversed_str
                 )
             )
@@ -1225,7 +1231,7 @@ class Assembly:
 
         self.flatten_relations()
 
-    def driven_by(self, joint: str, other: str) -> bool:
+    def driven_by(self, joint: DOF, other: DOF) -> bool:
         """
         Whether joint is other, or is driven by other through the relations
         found so far
@@ -1275,8 +1281,8 @@ class Assembly:
             relations[:] = unique
 
     def _parse_relation_feature(
-        self, feature: dict, mate_names: dict[str, str], dofs_by_name: dict[str, DOF]
-    ) -> tuple[str, str, str, float] | None:
+        self, feature: dict, mate_names: dict[str, str], dofs_by_feature: dict[str, DOF]
+    ) -> tuple[str, DOF, DOF, float] | None:
         """Parse one Onshape relation into (type, source, target, multiplier)."""
         parameters = feature["featureData"]
         relation_name = parameters["name"]
@@ -1299,7 +1305,7 @@ class Assembly:
             return None
 
         mates = parameters.get("mates", [])
-        names = []
+        mate_ids = []
         # Whether each DOF is inverted (_inv suffix): its joint coordinate is
         # then the opposite of the Onshape mate value
         inverted = {}
@@ -1308,12 +1314,12 @@ class Assembly:
                 # Mates of sub-assemblies (with an occurrence) are not supported
                 mate_name = mate_names.get(mate["featureId"], "")
                 if mate.get("occurrence") or not mate_name.startswith("dof_"):
-                    names = []
+                    mate_ids = []
                     break
-                name, inverted[name] = self.parse_dof_name(mate_name)
-                names.append(name)
+                mate_ids.append(mate["featureId"])
+                inverted[mate["featureId"]] = self.parse_dof_name(mate_name)[1]
 
-        if len(names) != 2:
+        if len(mate_ids) != 2:
             print(
                 warning(
                     f"WARNING: Relation {relation_name} doesn't relate two dof_ "
@@ -1323,7 +1329,7 @@ class Assembly:
             return None
 
         endpoints = self._relation_endpoints(
-            relation_name, relation_type, names, dofs_by_name
+            relation_name, relation_type, mate_ids, dofs_by_feature
         )
         if endpoints is None:
             return None
@@ -1332,7 +1338,7 @@ class Assembly:
         multiplier = self._relation_multiplier(relation_name, relation_type, parameters)
         if multiplier is None:
             return None
-        if inverted[source] != inverted[target]:
+        if inverted[source.feature_id] != inverted[target.feature_id]:
             multiplier = -multiplier
 
         return relation_type, source, target, multiplier
@@ -1341,13 +1347,12 @@ class Assembly:
         self,
         relation_name: str,
         relation_type: str,
-        mate_names: list[str],
-        dofs_by_name: dict[str, DOF],
-    ) -> tuple[str, str] | None:
+        mate_ids: list[str],
+        dofs_by_feature: dict[str, DOF],
+    ) -> tuple[DOF, DOF] | None:
         """Validate endpoint DOF types and return them in source-target order."""
-        first_name, second_name = mate_names
-        first = dofs_by_name.get(first_name)
-        second = dofs_by_name.get(second_name)
+        first = dofs_by_feature.get(mate_ids[0])
+        second = dofs_by_feature.get(mate_ids[1])
         if first is None or second is None:
             print(
                 warning(
@@ -1375,9 +1380,9 @@ class Assembly:
             first_is_linear = first.joint_type == Joint.PRISMATIC
             second_is_linear = second.joint_type == Joint.PRISMATIC
             if first_is_rotational and second_is_linear:
-                return first_name, second_name
+                return first, second
             if second_is_rotational and first_is_linear:
-                return second_name, first_name
+                return second, first
             valid = False
             relation_label = "Rack and pinion"
             message = "must connect one rotational and one linear DOF"
@@ -1390,7 +1395,7 @@ class Assembly:
                 )
             )
             return None
-        return first_name, second_name
+        return first, second
 
     def _relation_multiplier(
         self, relation_name: str, relation_type: str, parameters: dict
@@ -1522,7 +1527,6 @@ class Assembly:
           key gives the new name (groups like \\1 can be used). A plain name
           simply renames that DOF.
         """
-        final_names = {}
         groups: dict[str, list[DOF]] = {}
         for dof in self.dofs:
             groups.setdefault(dof.name, []).append(dof)
@@ -1553,7 +1557,6 @@ class Assembly:
                 if match:
                     new_name = match.expand(rule[1])
                     print(success(f"+ Renaming DOF {dof.name} to {new_name}"))
-                    final_names[dof.name] = new_name
                     dof.name = new_name
                     rule[2] = True
                     break
@@ -1575,15 +1578,14 @@ class Assembly:
                 + '       Use the "rename_dofs" entry of config.json to give them distinct names'
             )
 
-        # Relations refer to DOFs by name
-        if final_names:
-            self.relations = {
-                final_names.get(target, target): [
-                    (final_names.get(source, source), multiplier, relation_type)
-                    for source, multiplier, relation_type in relations
-                ]
-                for target, relations in self.relations.items()
-            }
+        # Relations now refer to the DOFs by their final names
+        self.relations = {
+            target.name: [
+                (source.name, multiplier, relation_type)
+                for source, multiplier, relation_type in relations
+            ]
+            for target, relations in self.relations.items()
+        }
 
     def read_boolean_parameter(
         self, parameter: dict, name: str, configuration_parameters: dict[str, str]

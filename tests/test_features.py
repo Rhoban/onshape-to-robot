@@ -274,10 +274,14 @@ def find_relations(*relations: tuple[str, str, float]) -> dict:
     assembly = Assembly.__new__(Assembly)
     assembly.assembly_data = {"rootAssembly": {"features": features}}
     assembly.dofs = [DOF(0, 1, name, Joint.REVOLUTE, np.eye(4), None) for name in names]
+    for dof in assembly.dofs:
+        dof.feature_id = dof.name
     assembly.relations = {}
     assembly.find_relations()
     return {
-        target: [(source, pytest.approx(ratio)) for source, ratio, _ in relations]
+        target.name: [
+            (source.name, pytest.approx(ratio)) for source, ratio, _ in relations
+        ]
         for target, relations in assembly.relations.items()
     }
 
@@ -301,6 +305,53 @@ def test_relations_loop_is_not_created():
     assert find_relations(("a", "b", 2), ("b", "c", 3), ("a", "c", 6)) == expected
     assert find_relations(("a", "b", 2), ("b", "a", 0.5)) == {"b": [("a", 2)]}
     assert find_relations(("a", "a", 2)) == {}
+
+
+def test_relations_follow_duplicate_dof_names():
+    """
+    dof_x and dof_x_inv are both named x, then numbered: the relation from a
+    to dof_x_inv follows the DOF to its final name (and so does rename_dofs)
+    """
+    from types import SimpleNamespace
+
+    from onshape_to_robot.assembly import DOF, Assembly
+    from onshape_to_robot.robot import Joint
+
+    mates = {"A": "dof_a", "X1": "dof_x", "X2": "dof_x_inv"}
+    features = [
+        {"id": id, "featureType": "mate", "featureData": {"name": name}}
+        for id, name in mates.items()
+    ]
+    features.append(
+        {
+            "id": "R",
+            "featureType": "mateRelation",
+            "suppressed": False,
+            "featureData": {
+                "name": "Gear",
+                "relationType": "GEAR",
+                "mates": [{"featureId": "A"}, {"featureId": "X2"}],
+                "relationRatio": 2,
+                "reverseDirection": True,
+            },
+        }
+    )
+    assembly = Assembly.__new__(Assembly)
+    assembly.assembly_data = {"rootAssembly": {"features": features}}
+    assembly.dofs = []
+    for id, name in mates.items():
+        dof = DOF(
+            0, 1, Assembly.parse_dof_name(name)[0], Joint.REVOLUTE, np.eye(4), None
+        )
+        dof.feature_id = id
+        assembly.dofs.append(dof)
+    assembly.relations = {}
+    assembly.config = SimpleNamespace(rename_dofs={"a": "motor"})
+    assembly.find_relations()
+    assembly.finalize_dof_names()
+    assert [dof.name for dof in assembly.dofs] == ["motor", "x_1", "x_2"]
+    # Inverted DOF: opposite sign
+    assert assembly.relations == {"x_2": [("motor", -2.0, "GEAR")]}
 
 
 def test_fixed_joint_and_merged_bodies(tmp_path):
