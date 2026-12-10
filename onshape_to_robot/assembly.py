@@ -1191,14 +1191,9 @@ class Assembly:
             relation_type, source, target, multiplier = parsed
             relation_name = feature["featureData"]["name"]
 
-            # A joint driven by two relations can't be expressed in URDF and
-            # SDF, and its source would be guessed as actuated in MuJoCo,
-            # fighting the other relation. The relation is then reversed when
-            # its source is not driven yet (e.g. a rack driven by a pinion,
-            # and driving another rack)
             if self.driven_by(source, target):
-                # e.g. a relation from a joint to itself, or a third gear
-                # relation closing a loop with two others
+                # e.g. a relation from a joint to itself, or a relation in the
+                # opposite direction of another one
                 print(
                     warning(
                         f"WARNING: Relation {relation_name} would make {source.name} "
@@ -1208,28 +1203,64 @@ class Assembly:
                 )
                 continue
 
-            reversed_str = ""
-            if (
-                target in self.relations
-                and source not in self.relations
-                and multiplier != 0
-                and not self.driven_by(target, source)
-            ):
-                source, target, multiplier = target, source, 1 / multiplier
-                reversed_str = " (reversed, since the other joint is already driven)"
-
             print(
                 success(
                     f"+ Found relation {relation_name} ({relation_type}) "
                     f"mating {[source.name, target.name]} with multiplier {multiplier}"
-                    + reversed_str
                 )
             )
             self.relations.setdefault(target, []).append(
                 (source, multiplier, relation_type)
             )
 
+        self.orient_relations()
         self.flatten_relations()
+
+    def orient_relations(self):
+        """
+        A joint driven by two relations can't be expressed in URDF and SDF, and
+        in MuJoCo the source of the second one would be guessed as actuated,
+        fighting the first one (e.g. a rack driven by a pinion and by another
+        rack). One of these relations is then reversed when its source is not
+        driven, and when that doesn't close a loop: preferably not a rack and
+        pinion relation (whose source is the pinion), then the one whose source
+        drives the fewest joints (the pinion, driving the rack and a gear, stays
+        the source), so that the result doesn't depend on the order of the
+        relations.
+        """
+        while True:
+            drives = Counter(
+                source
+                for relations in self.relations.values()
+                for source, _, _ in relations
+            )
+            candidates = []
+            for target, relations in self.relations.items():
+                if len(relations) < 2:
+                    continue
+                for index, (source, multiplier, relation_type) in enumerate(relations):
+                    others = relations[:index] + relations[index + 1 :]
+                    if (
+                        source not in self.relations
+                        and multiplier != 0
+                        and not any(
+                            self.driven_by(other, source) for other, _, _ in others
+                        )
+                    ):
+                        key = (relation_type == "RACK_AND_PINION", drives[source])
+                        candidates.append((key, len(candidates), target, index))
+            if not candidates:
+                return
+
+            _, _, target, index = min(candidates)
+            source, multiplier, relation_type = self.relations[target].pop(index)
+            self.relations[source] = [(target, 1 / multiplier, relation_type)]
+            print(
+                info(
+                    f"* {target.name} is driven by several relations: {source.name} now "
+                    f"follows {target.name} (multiplier {1 / multiplier})"
+                )
+            )
 
     def driven_by(self, joint: DOF, other: DOF) -> bool:
         """

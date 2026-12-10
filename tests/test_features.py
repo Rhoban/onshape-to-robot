@@ -294,6 +294,18 @@ def test_relations_chain_is_flattened():
     }
 
 
+def test_relations_orientation_does_not_depend_on_their_order():
+    """
+    b is driven by a and by c, a also drives d: the relation from c is
+    reversed (c drives fewer joints than a), whatever the order of the
+    relations, and c then follows a (c = b / 0.5 = 2 x 2 a)
+    """
+    relations = [("a", "b", 2), ("a", "d", 3), ("c", "b", 0.5)]
+    expected = {"b": [("a", 2)], "d": [("a", 3)], "c": [("a", 4)]}
+    assert find_relations(*relations) == expected
+    assert find_relations(*reversed(relations)) == expected
+
+
 def test_relations_loop_is_not_created():
     """
     A third relation closing a loop is not reversed into a cycle where every
