@@ -66,6 +66,10 @@ class DOF:
         self.limits: tuple | None = limits
         # Path of the sub-assembly instance the DOF comes from (None at the root)
         self.source_path: list[str] | None = None
+        # Feature id of the mate (in the assembly it comes from), and whether
+        # the DOF is inverted (dof_..._inv), for the relations
+        self.feature_id: str | None = None
+        self.inverted: bool = False
         self.axis: np.ndarray = axis
 
     def flip(self, flip_limits: bool = True):
@@ -129,7 +133,9 @@ class Assembly:
         self.link_names: dict[int, str] = {}
         # Path of the sub-assembly instance each link_ name comes from ([] at the root)
         self.link_name_paths: dict[int, list[str]] = {}
-        # Relation indexed by target joints, values are [source joint, ratio]
+        # Relations indexed by target DOF, values are (source DOF, multiplier,
+        # relation type). DOF objects until the DOF names are final, then DOF
+        # names. A target can be driven by several relations.
         self.relations: dict = {}
         # (path, subassembly data, name prefix) for each sub-assembly instance
         self.subassembly_instances: list[tuple[list[str], dict, str]] = []
@@ -733,14 +739,8 @@ class Assembly:
         # We first search for DOFs
         for data, occurrence_A, occurrence_B in self.feature_mating_two_occurrences():
             if data["name"].startswith("dof_"):
-                # Process the DOF name, removing dof prefix and inv suffix
-                parts = data["name"].split("_")
-                del parts[0]
-                data["inverted"] = False
-                if parts[-1] == "inv" or parts[-1] == "inverted":
-                    data["inverted"] = True
-                    del parts[-1]
-                name = "_".join(parts)
+                name, data["inverted"] = self.parse_dof_name(data["name"])
+                parts = name.split("_")
 
                 if name == "":
                     raise Exception(
@@ -827,6 +827,8 @@ class Assembly:
 
                 # Sub-assembly instance path the DOF comes from (None at the root)
                 dof.source_path = data.get("_path")
+                dof.feature_id = data.get("_feature_id")
+                dof.inverted = data["inverted"]
                 self.dofs.append(dof)
 
         # Merging fixed links
@@ -1069,6 +1071,7 @@ class Assembly:
         for feature in self.assembly_data["rootAssembly"]["features"]:
             if feature["featureType"] == "mate" and not feature["suppressed"]:
                 data = feature["featureData"]
+                data["_feature_id"] = feature["id"]
 
                 if (
                     "matedEntities" not in data
@@ -1125,6 +1128,8 @@ class Assembly:
                 continue
             for feature in subassembly.get("features", []):
                 if feature["featureType"] == feature_type and not feature["suppressed"]:
+                    # Relations refer to the mates by their feature id
+                    feature["featureData"]["_feature_id"] = feature["id"]
                     yield path, subassembly, name_prefix, feature["featureData"]
 
     def feature_mate_groups(self):
@@ -1153,64 +1158,311 @@ class Assembly:
 
         return groups
 
-    def get_feature_by_id(self, feature_id: str):
+    @staticmethod
+    def parse_dof_name(mate_name: str) -> tuple[str, bool]:
         """
-        Find a specific feature by its ID
+        Name of the DOF of a dof_ mate, without its dof_ prefix and its
+        _inv / _inverted suffix, and whether it is inverted
         """
-        for feature in self.features["features"]:
-            if feature["message"]["featureId"] == feature_id:
-                return feature
-
-        return None
+        parts = mate_name.split("_")[1:]
+        inverted = len(parts) > 0 and parts[-1] in ("inv", "inverted")
+        if inverted:
+            del parts[-1]
+        return "_".join(parts), inverted
 
     def find_relations(self):
         """
-        Finding relations features in the assembly
+        Find supported relations and associate them with their target DOFs.
+
+        The relations are read from the assembly definition, where Onshape
+        resolved their values (in SI units) and their suppression for the
+        configuration.
         """
-        for feature in self.features["features"]:
-            if feature["typeName"] == "BTMMateRelation":
-                relation_name = feature["message"]["name"]
+        # DOFs by (path of the sub-assembly instance, feature id of the mate)
+        dofs_by_key = {
+            (tuple(dof.source_path or []), dof.feature_id): dof
+            for dof in self.dofs
+            if dof.feature_id is not None
+        }
+        # Relations of the root assembly, and of the articulated sub-assemblies
+        relations = [
+            ([], feature["featureData"])
+            for feature in self.assembly_data["rootAssembly"]["features"]
+            if feature["featureType"] == "mateRelation" and not feature["suppressed"]
+        ]
+        relations += [
+            (path, data)
+            for path, _, _, data in self.subassembly_features("mateRelation")
+        ]
+        for path, data in relations:
+            parsed = self._parse_relation_feature(data, path, dofs_by_key)
+            if parsed is None:
+                continue
 
-                mated_dofs = None
-                ratio = None
-                reverse = None
-                for parameter in feature["message"]["parameters"]:
-                    if parameter["message"]["parameterId"] == "matesQuery":
-                        queries = parameter["message"]["queries"]
-                        if len(queries) == 2:
-                            dof1_feature = self.get_feature_by_id(
-                                queries[0]["message"]["featureId"]
-                            )
-                            dof2_feature = self.get_feature_by_id(
-                                queries[1]["message"]["featureId"]
-                            )
-                            if dof1_feature is not None and dof2_feature is not None:
-                                dof1 = dof1_feature["message"]["name"]
-                                dof2 = dof2_feature["message"]["name"]
-                                if dof1.startswith("dof_") and dof2.startswith("dof_"):
-                                    mated_dofs = [dof1[4:], dof2[4:]]
-                    elif parameter["message"]["parameterId"] == "relationRatio":
-                        ratio = self.read_expression(parameter["message"]["expression"])
-                    elif parameter["message"]["parameterId"] == "reverseDirection":
-                        reverse = parameter["message"]["value"]
+            relation_type, source, target, multiplier = parsed
+            relation_name = data["name"]
 
-                if mated_dofs is not None and ratio is not None and reverse is not None:
-                    if not reverse:
-                        ratio = -ratio
-
-                    print(
-                        success(
-                            f"+ Found relation {relation_name} mating {mated_dofs} with ratio {ratio}"
-                        )
+            if self.driven_by(source, target):
+                # e.g. a relation from a joint to itself, or a relation in the
+                # opposite direction of another one
+                print(
+                    warning(
+                        f"WARNING: Relation {relation_name} would make {source.name} "
+                        f"and {target.name} drive each other (redundant with other "
+                        "relations?); ignoring it"
                     )
-                    if mated_dofs[1] in self.relations:
-                        print(
-                            warning(
-                                f"Multiple relations found with {mated_dofs[1]} as target"
-                            )
-                        )
+                )
+                continue
 
-                    self.relations[mated_dofs[1]] = [mated_dofs[0], ratio]
+            print(
+                success(
+                    f"+ Found relation {relation_name} ({relation_type}) "
+                    f"mating {[source.name, target.name]} with multiplier {multiplier}"
+                )
+            )
+            self.relations.setdefault(target, []).append(
+                (source, multiplier, relation_type)
+            )
+
+        self.orient_relations()
+        self.flatten_relations()
+
+    def orient_relations(self):
+        """
+        A joint driven by two relations can't be expressed in URDF and SDF, and
+        in MuJoCo the source of the second one would be guessed as actuated,
+        fighting the first one (e.g. a rack driven by a pinion and by another
+        rack). One of these relations is then reversed when its source is not
+        driven, and when that doesn't close a loop: preferably not a rack and
+        pinion relation (whose source is the pinion), then the one whose source
+        drives the fewest joints (the pinion, driving the rack and a gear, stays
+        the source), so that the result doesn't depend on the order of the
+        relations.
+        """
+        while True:
+            drives = Counter(
+                source
+                for relations in self.relations.values()
+                for source, _, _ in relations
+            )
+            candidates = []
+            for target, relations in self.relations.items():
+                if len(relations) < 2:
+                    continue
+                for index, (source, multiplier, relation_type) in enumerate(relations):
+                    others = relations[:index] + relations[index + 1 :]
+                    if (
+                        source not in self.relations
+                        and multiplier != 0
+                        and not any(
+                            self.driven_by(other, source) for other, _, _ in others
+                        )
+                    ):
+                        key = (relation_type == "RACK_AND_PINION", drives[source])
+                        candidates.append((key, len(candidates), target, index))
+            if not candidates:
+                return
+
+            _, _, target, index = min(candidates)
+            source, multiplier, relation_type = self.relations[target].pop(index)
+            self.relations[source] = [(target, 1 / multiplier, relation_type)]
+            print(
+                info(
+                    f"* {target.name} is driven by several relations: {source.name} now "
+                    f"follows {target.name} (multiplier {1 / multiplier})"
+                )
+            )
+
+    def driven_by(self, joint: DOF, other: DOF) -> bool:
+        """
+        Whether joint is other, or is driven by other through the relations
+        found so far
+        """
+        exploring, visited = [joint], set()
+        while exploring:
+            current = exploring.pop()
+            if current == other:
+                return True
+            if current not in visited:
+                visited.add(current)
+                exploring += [
+                    source for source, _, _ in self.relations.get(current, [])
+                ]
+        return False
+
+    def flatten_relations(self):
+        """
+        Relations whose source is itself driven by a single relation refer to
+        the source of that relation instead (e.g. a rack driven by a pinion,
+        driving another rack: both racks then follow the pinion). Many tools
+        (MoveIt, yourdfpy...) don't support a mimic joint mimicking another
+        mimic joint. Identical relations are then merged.
+        """
+        for target, relations in self.relations.items():
+            for index, (source, multiplier, relation_type) in enumerate(relations):
+                visited = {target}
+                while (
+                    source not in visited
+                    and len(self.relations.get(source, [])) == 1
+                    and self.relations[source][0][0] not in visited
+                ):
+                    visited.add(source)
+                    source, source_multiplier, _ = self.relations[source][0]
+                    multiplier *= source_multiplier
+                relations[index] = (source, multiplier, relation_type)
+
+            # Redundant relations (e.g. three gears related two by two) then
+            # give the same relation several times
+            unique = []
+            for relation in relations:
+                if not any(
+                    relation[0] == other[0] and np.isclose(relation[1], other[1])
+                    for other in unique
+                ):
+                    unique.append(relation)
+            relations[:] = unique
+
+    def _parse_relation_feature(
+        self, parameters: dict, path: list[str], dofs_by_key: dict[tuple, DOF]
+    ) -> tuple[str, DOF, DOF, float] | None:
+        """
+        Parse one Onshape relation (of the assembly at the given instance path)
+        into (type, source, target, multiplier)
+        """
+        relation_name = parameters["name"]
+        relation_type = parameters.get("relationType")
+
+        if relation_type == "SCREW":
+            print(
+                warning(
+                    f"WARNING: Screw relation {relation_name} is not supported; ignoring it"
+                )
+            )
+            return None
+        if relation_type not in ("GEAR", "RACK_AND_PINION", "LINEAR"):
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} has unsupported type "
+                    f"{relation_type!r}; ignoring it"
+                )
+            )
+            return None
+
+        # The mates can be in sub-assemblies (occurrence of the instance)
+        dofs = [
+            dofs_by_key.get(
+                (tuple(path + mate.get("occurrence", [])), mate["featureId"])
+            )
+            for mate in parameters.get("mates", [])
+        ]
+        if len(dofs) != 2 or None in dofs:
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} doesn't relate two DOFs of "
+                    "the robot (dof_ mates); ignoring it"
+                )
+            )
+            return None
+
+        endpoints = self._relation_endpoints(relation_name, relation_type, dofs)
+        if endpoints is None:
+            return None
+        source, target = endpoints
+
+        multiplier = self._relation_multiplier(relation_name, relation_type, parameters)
+        if multiplier is None:
+            return None
+        # The joint coordinate of an inverted DOF is the opposite of the
+        # Onshape mate value
+        if source.inverted != target.inverted:
+            multiplier = -multiplier
+
+        return relation_type, source, target, multiplier
+
+    def _relation_endpoints(
+        self,
+        relation_name: str,
+        relation_type: str,
+        dofs: list[DOF],
+    ) -> tuple[DOF, DOF] | None:
+        """Validate endpoint DOF types and return them in source-target order."""
+        first, second = dofs
+        rotational = (Joint.REVOLUTE, Joint.CONTINUOUS)
+        if relation_type == "GEAR":
+            valid = first.joint_type in rotational and second.joint_type in rotational
+            relation_label = "Gear"
+            message = "must connect two rotational DOFs"
+        elif relation_type == "LINEAR":
+            valid = (
+                first.joint_type == Joint.PRISMATIC
+                and second.joint_type == Joint.PRISMATIC
+            )
+            relation_label = "Linear"
+            message = "must connect two linear DOFs"
+        else:
+            first_is_rotational = first.joint_type in rotational
+            second_is_rotational = second.joint_type in rotational
+            first_is_linear = first.joint_type == Joint.PRISMATIC
+            second_is_linear = second.joint_type == Joint.PRISMATIC
+            if first_is_rotational and second_is_linear:
+                return first, second
+            if second_is_rotational and first_is_linear:
+                return second, first
+            valid = False
+            relation_label = "Rack and pinion"
+            message = "must connect one rotational and one linear DOF"
+
+        if not valid:
+            print(
+                warning(
+                    f"WARNING: {relation_label} relation "
+                    f"{relation_name} {message}; ignoring it"
+                )
+            )
+            return None
+        return first, second
+
+    def _relation_multiplier(
+        self, relation_name: str, relation_type: str, parameters: dict
+    ) -> float | None:
+        """Read and sign the relation multiplier in robot joint coordinates."""
+        if relation_type == "RACK_AND_PINION":
+            length = parameters.get("relationLength")
+            if length is None:
+                print(
+                    warning(
+                        f"WARNING: Rack and pinion relation {relation_name} "
+                        "has no distance-per-revolution; ignoring it"
+                    )
+                )
+                return None
+            # Distance per full turn (in meters); joint coordinates use meters
+            # and radians.
+            multiplier = float(length) / (2 * np.pi)
+        else:
+            ratio = parameters.get("relationRatio")
+            if ratio is None:
+                print(
+                    warning(
+                        f"WARNING: Relation {relation_name} is missing required "
+                        "mate or parameter data; ignoring it"
+                    )
+                )
+                return None
+            multiplier = float(ratio)
+
+        reverse = parameters.get("reverseDirection")
+        if reverse is None:
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} is missing required "
+                    "mate or parameter data; ignoring it"
+                )
+            )
+            return None
+
+        # Onshape's unchecked direction couples opposite signs.
+        return multiplier if reverse else -multiplier
 
     def _duplicate_suffixes(self, group: list[DOF]) -> list[str]:
         """
@@ -1300,7 +1552,6 @@ class Assembly:
           key gives the new name (groups like \\1 can be used). A plain name
           simply renames that DOF.
         """
-        final_names = {}
         groups: dict[str, list[DOF]] = {}
         for dof in self.dofs:
             groups.setdefault(dof.name, []).append(dof)
@@ -1331,7 +1582,6 @@ class Assembly:
                 if match:
                     new_name = match.expand(rule[1])
                     print(success(f"+ Renaming DOF {dof.name} to {new_name}"))
-                    final_names[dof.name] = new_name
                     dof.name = new_name
                     rule[2] = True
                     break
@@ -1353,15 +1603,14 @@ class Assembly:
                 + '       Use the "rename_dofs" entry of config.json to give them distinct names'
             )
 
-        # Relations refer to DOFs by name
-        if final_names:
-            self.relations = {
-                final_names.get(target, target): [
-                    final_names.get(source, source),
-                    ratio,
-                ]
-                for target, (source, ratio) in self.relations.items()
-            }
+        # Relations now refer to the DOFs by their final names
+        self.relations = {
+            target.name: [
+                (source.name, multiplier, relation_type)
+                for source, multiplier, relation_type in relations
+            ]
+            for target, relations in self.relations.items()
+        }
 
     def read_boolean_parameter(
         self, parameter: dict, name: str, configuration_parameters: dict[str, str]

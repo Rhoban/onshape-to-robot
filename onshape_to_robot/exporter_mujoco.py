@@ -127,7 +127,7 @@ class ExporterMuJoCo(Exporter):
                 continue
 
             # Suppose joints with relation equality is not actuated, unless specified
-            guess_actuated = joint.relation is None
+            guess_actuated = not joint.relations
 
             if (
                 joint.properties.get("actuated", guess_actuated)
@@ -215,7 +215,9 @@ class ExporterMuJoCo(Exporter):
                 )
 
     def add_equalities(self, robot: Robot):
-        relations = [joint for joint in robot.joints if joint.relation is not None]
+        relations = [
+            (joint, relation) for joint in robot.joints for relation in joint.relations
+        ]
         if robot.closures or relations:
             attributes = " ".join(
                 f'{key}="{value}"' for key, value in DEFAULT_EQUALITY_ATTRIBUTES.items()
@@ -252,11 +254,11 @@ class ExporterMuJoCo(Exporter):
                     )
                 )
 
-        for joint in relations:
-            source = joint.relation.source_joint
+        for joint, relation in relations:
+            source = relation.source_joint
             attributes = self.get_equality_attributes(joint.name, source)
             self.append(
-                f'<joint joint1="{xml_escape(joint.name)}" joint2="{xml_escape(source)}" polycoef="0 {self.config.round(joint.relation.ratio)} 0 0 0" {attributes}/>'
+                f'<joint joint1="{xml_escape(joint.name)}" joint2="{xml_escape(source)}" polycoef="0 {self.config.round(relation.ratio)} 0 0 0" {attributes}/>'
             )
 
         self.append("</equality>")

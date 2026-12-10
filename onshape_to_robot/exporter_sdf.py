@@ -318,9 +318,18 @@ class ExporterSDF(Exporter):
             self.append(f"<upper>{self.config.round(joint_limits[1])}</upper>")
         self.append("</limit>")
 
-        if joint.relation is not None:
+        if len(joint.relations) > 1:
+            print(
+                warning(
+                    f"WARNING: SDF can only express one mimic relation for "
+                    f"{joint.name}; exporting the first of {len(joint.relations)}"
+                )
+            )
+
+        if joint.relations:
+            relation = joint.relations[0]
             self.append(
-                f'<mimic joint="{xml_escape(joint.relation.source_joint)}"><multiplier>{self.config.round(joint.relation.ratio)}</multiplier></mimic>'
+                f'<mimic joint="{xml_escape(relation.source_joint)}"><multiplier>{self.config.round(relation.ratio)}</multiplier></mimic>'
             )
 
         self.append("<dynamics>")

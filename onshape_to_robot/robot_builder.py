@@ -536,8 +536,12 @@ class RobotBuilder:
                 dof.axis,
             )
             if dof.name in self.assembly.relations:
-                source, ratio = self.assembly.relations[dof.name]
-                joint.relation = Relation(source, ratio)
+                joint.relations = [
+                    Relation(source, ratio, relation_type)
+                    for source, ratio, relation_type in self.assembly.relations[
+                        dof.name
+                    ]
+                ]
 
             # The joint is added before the recursive call, ensuring items in robot.joints has the
             # same order as recursive calls on the tree

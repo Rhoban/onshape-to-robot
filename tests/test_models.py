@@ -51,7 +51,13 @@ def urdf_robot(path: Path) -> dict:
     joints = {}
     for joint in root.findall("joint"):
         limit = joint.find("limit")
+        mimic = joint.find("mimic")
         joints[joint.get("name")] = {
+            "mimic": (
+                (mimic.get("joint"), float(mimic.get("multiplier")))
+                if mimic is not None
+                else None
+            ),
             "type": joint.get("type"),
             "parent": joint.find("parent").get("link"),
             "child": joint.find("child").get("link"),
@@ -76,7 +82,13 @@ def sdf_robot(path: Path) -> dict:
     joints = {}
     for joint in model.findall("joint"):
         lower, upper = joint.find("axis/limit/lower"), joint.find("axis/limit/upper")
+        mimic = joint.find("axis/mimic")
         joints[joint.get("name")] = {
+            "mimic": (
+                (mimic.get("joint"), float(mimic.find("multiplier").text))
+                if mimic is not None
+                else None
+            ),
             "type": joint.get("type"),
             "parent": joint.find("parent").text,
             "child": joint.find("child").text,
@@ -114,7 +126,16 @@ def mujoco_robot(path: Path) -> dict:
             ),
         }
     mass = sum(float(inertial.get("mass")) for inertial in root.iter("inertial"))
-    return {"joints": joints, "mass": mass}
+    equalities = [
+        (
+            joint.get("joint1"),
+            joint.get("joint2"),
+            float(joint.get("polycoef").split()[1]),
+        )
+        for joint in root.iter("joint")
+        if joint.get("joint1")
+    ]
+    return {"joints": joints, "mass": mass, "equalities": equalities}
 
 
 def single_tree(links: list, joints: dict, root_parent=None) -> list:
@@ -223,3 +244,29 @@ def test_formats_are_consistent(case, exports):
                 ), name
 
     assert sdf["mass"] == pytest.approx(mujoco["mass"], rel=1e-5)
+
+
+@pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
+def test_relations_are_valid(case, exports):
+    """
+    Mimics refer to another existing joint, which is not itself a mimic (many
+    tools don't support it), and are the same in the three formats
+    """
+    mujoco = mujoco_robot(exports(case, "mujoco"))
+    for joint1, joint2, _ in mujoco["equalities"]:
+        assert joint1 in mujoco["joints"] and joint2 in mujoco["joints"]
+        assert joint1 != joint2
+    equalities = {}
+    for joint1, joint2, multiplier in mujoco["equalities"]:
+        equalities.setdefault(joint1, []).append((joint2, multiplier))
+
+    for robot in urdf_robot(exports(case, "urdf")), sdf_robot(exports(case, "sdf")):
+        mimics = {
+            name: joint["mimic"]
+            for name, joint in robot["joints"].items()
+            if joint["mimic"] is not None
+        }
+        for name, (source, multiplier) in mimics.items():
+            assert source in robot["joints"] and source != name, name
+            assert source not in mimics, f"{name} mimics {source}, itself a mimic"
+            assert (source, pytest.approx(multiplier)) == equalities[name][0], name
