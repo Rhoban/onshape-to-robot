@@ -11,6 +11,9 @@ The `SDF format <http://sdformat.org/>`_ is an extension of URDF extensively use
 * The links and joints always using ``relative_to`` attribute to specify the parent frame, keeping the same coordinates system as in URDF.
 * Additionally to the ``robot.sdf`` file, a ``model.config`` file will be produced, adding metadata useful for Gazebo.
 * Meshes are referenced as ``model://<directory>/...``, where ``<directory>`` is the name of the robot directory (which contains ``model.config``): add its parent directory to ``GZ_SIM_RESOURCE_PATH`` for Gazebo to find them.
+* SDF forbids two elements of a model (links, joints, frames) with the same name. If a part is named like a DOF (e.g. a part ``pinion`` moved by ``dof_pinion``), its link is named ``pinion_link`` in the SDF (and a frame named like a DOF gets a ``_frame`` suffix), with a warning.
+* Continuous joints are exported as revolute joints without limits, since Gazebo doesn't support the ``continuous`` type.
+* Mimic joints (from the relations, see :doc:`design`) are not supported by the default physics engine of Gazebo (DART), but are by Bullet Featherstone (``gz sim --physics-engine gz-physics-bullet-featherstone-plugin``).
 
 ``config.json`` entries (SDF)
 -----------------------------
