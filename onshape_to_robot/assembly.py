@@ -66,8 +66,10 @@ class DOF:
         self.limits: tuple | None = limits
         # Path of the sub-assembly instance the DOF comes from (None at the root)
         self.source_path: list[str] | None = None
-        # Feature id of the mate, for DOFs of the root assembly
+        # Feature id of the mate (in the assembly it comes from), and whether
+        # the DOF is inverted (dof_..._inv), for the relations
         self.feature_id: str | None = None
+        self.inverted: bool = False
         self.axis: np.ndarray = axis
 
     def flip(self, flip_limits: bool = True):
@@ -825,8 +827,8 @@ class Assembly:
 
                 # Sub-assembly instance path the DOF comes from (None at the root)
                 dof.source_path = data.get("_path")
-                # Feature id of the mate, for the root mates (relations refer to it)
                 dof.feature_id = data.get("_feature_id")
+                dof.inverted = data["inverted"]
                 self.dofs.append(dof)
 
         # Merging fixed links
@@ -1126,6 +1128,8 @@ class Assembly:
                 continue
             for feature in subassembly.get("features", []):
                 if feature["featureType"] == feature_type and not feature["suppressed"]:
+                    # Relations refer to the mates by their feature id
+                    feature["featureData"]["_feature_id"] = feature["id"]
                     yield path, subassembly, name_prefix, feature["featureData"]
 
     def feature_mate_groups(self):
@@ -1174,22 +1178,29 @@ class Assembly:
         resolved their values (in SI units) and their suppression for the
         configuration.
         """
-        dofs_by_feature = {dof.feature_id: dof for dof in self.dofs if dof.feature_id}
-        features = self.assembly_data["rootAssembly"]["features"]
-        mate_names = {
-            feature["id"]: feature["featureData"].get("name", "")
-            for feature in features
+        # DOFs by (path of the sub-assembly instance, feature id of the mate)
+        dofs_by_key = {
+            (tuple(dof.source_path or []), dof.feature_id): dof
+            for dof in self.dofs
+            if dof.feature_id is not None
         }
-        for feature in features:
-            if feature["featureType"] != "mateRelation" or feature["suppressed"]:
-                continue
-
-            parsed = self._parse_relation_feature(feature, mate_names, dofs_by_feature)
+        # Relations of the root assembly, and of the articulated sub-assemblies
+        relations = [
+            ([], feature["featureData"])
+            for feature in self.assembly_data["rootAssembly"]["features"]
+            if feature["featureType"] == "mateRelation" and not feature["suppressed"]
+        ]
+        relations += [
+            (path, data)
+            for path, _, _, data in self.subassembly_features("mateRelation")
+        ]
+        for path, data in relations:
+            parsed = self._parse_relation_feature(data, path, dofs_by_key)
             if parsed is None:
                 continue
 
             relation_type, source, target, multiplier = parsed
-            relation_name = feature["featureData"]["name"]
+            relation_name = data["name"]
 
             if self.driven_by(source, target):
                 # e.g. a relation from a joint to itself, or a relation in the
@@ -1312,10 +1323,12 @@ class Assembly:
             relations[:] = unique
 
     def _parse_relation_feature(
-        self, feature: dict, mate_names: dict[str, str], dofs_by_feature: dict[str, DOF]
+        self, parameters: dict, path: list[str], dofs_by_key: dict[tuple, DOF]
     ) -> tuple[str, DOF, DOF, float] | None:
-        """Parse one Onshape relation into (type, source, target, multiplier)."""
-        parameters = feature["featureData"]
+        """
+        Parse one Onshape relation (of the assembly at the given instance path)
+        into (type, source, target, multiplier)
+        """
         relation_name = parameters["name"]
         relation_type = parameters.get("relationType")
 
@@ -1335,33 +1348,23 @@ class Assembly:
             )
             return None
 
-        mates = parameters.get("mates", [])
-        mate_ids = []
-        # Whether each DOF is inverted (_inv suffix): its joint coordinate is
-        # then the opposite of the Onshape mate value
-        inverted = {}
-        if len(mates) == 2:
-            for mate in mates:
-                # Mates of sub-assemblies (with an occurrence) are not supported
-                mate_name = mate_names.get(mate["featureId"], "")
-                if mate.get("occurrence") or not mate_name.startswith("dof_"):
-                    mate_ids = []
-                    break
-                mate_ids.append(mate["featureId"])
-                inverted[mate["featureId"]] = self.parse_dof_name(mate_name)[1]
-
-        if len(mate_ids) != 2:
+        # The mates can be in sub-assemblies (occurrence of the instance)
+        dofs = [
+            dofs_by_key.get(
+                (tuple(path + mate.get("occurrence", [])), mate["featureId"])
+            )
+            for mate in parameters.get("mates", [])
+        ]
+        if len(dofs) != 2 or None in dofs:
             print(
                 warning(
-                    f"WARNING: Relation {relation_name} doesn't relate two dof_ "
-                    "mates; ignoring it"
+                    f"WARNING: Relation {relation_name} doesn't relate two DOFs of "
+                    "the robot (dof_ mates); ignoring it"
                 )
             )
             return None
 
-        endpoints = self._relation_endpoints(
-            relation_name, relation_type, mate_ids, dofs_by_feature
-        )
+        endpoints = self._relation_endpoints(relation_name, relation_type, dofs)
         if endpoints is None:
             return None
         source, target = endpoints
@@ -1369,7 +1372,9 @@ class Assembly:
         multiplier = self._relation_multiplier(relation_name, relation_type, parameters)
         if multiplier is None:
             return None
-        if inverted[source.feature_id] != inverted[target.feature_id]:
+        # The joint coordinate of an inverted DOF is the opposite of the
+        # Onshape mate value
+        if source.inverted != target.inverted:
             multiplier = -multiplier
 
         return relation_type, source, target, multiplier
@@ -1378,21 +1383,10 @@ class Assembly:
         self,
         relation_name: str,
         relation_type: str,
-        mate_ids: list[str],
-        dofs_by_feature: dict[str, DOF],
+        dofs: list[DOF],
     ) -> tuple[DOF, DOF] | None:
         """Validate endpoint DOF types and return them in source-target order."""
-        first = dofs_by_feature.get(mate_ids[0])
-        second = dofs_by_feature.get(mate_ids[1])
-        if first is None or second is None:
-            print(
-                warning(
-                    f"WARNING: Relation {relation_name} refers to a DOF "
-                    "that is not in the exported assembly; ignoring it"
-                )
-            )
-            return None
-
+        first, second = dofs
         rotational = (Joint.REVOLUTE, Joint.CONTINUOUS)
         if relation_type == "GEAR":
             valid = first.joint_type in rotational and second.joint_type in rotational

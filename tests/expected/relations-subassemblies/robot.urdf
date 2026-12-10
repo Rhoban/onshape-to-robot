@@ -1,0 +1,160 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<!-- Onshape document_id: b3886d824a80f55f2da14085 / version_id: 16a3fe6d1eb02f73cde58bc4 -->
+<robot name="test_export_relations_subassem0">
+  <!-- Link body -->
+  <link name="body">
+    <inertial>
+      <origin xyz="-0.00940873 0.00074954 0.026346" rpy="0 0 0"/>
+      <mass value="0.716096"/>
+      <inertia ixx="0.000554147" ixy="6.94406e-06" ixz="1.77834e-05" iyy="0.00157193" iyz="-5.92722e-06" izz="0.00170591"/>
+    </inertial>
+    <!-- Part body -->
+    <visual>
+      <origin xyz="-0.0088928 0.000577578 0.0259075" rpy="-1.2e-11 1.101e-09 1.57083"/>
+      <geometry>
+        <mesh filename="package://assets/body.stl"/>
+      </geometry>
+      <material name="body_material">
+        <color rgba="0.615686 0.811765 0.929412 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0.0088928 0.000577578 0.0259075" rpy="-1.2e-11 1.101e-09 1.57083"/>
+      <geometry>
+        <mesh filename="package://assets/body.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Link pinion -->
+  <link name="pinion">
+    <inertial>
+      <origin xyz="-9.2759e-05 0.000158606 -0.00635" rpy="0 0 0"/>
+      <mass value="0.00662445"/>
+      <inertia ixx="3.54127e-07" ixy="-4.539e-09" ixz="-0" iyy="3.59234e-07" iyz="-0" izz="5.35284e-07"/>
+    </inertial>
+    <!-- Part pinion -->
+    <visual>
+      <origin xyz="0 0 -0.00635" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/pinion.stl"/>
+      </geometry>
+      <material name="pinion_material">
+        <color rgba="0.615686 0.811765 0.929412 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.00635" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/pinion.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from body to pinion -->
+  <joint name="robot_pinion_1" type="revolute">
+    <origin xyz="-0.0088928 0.000577578 0.0554295" rpy="3.14159 1.101e-09 1.57083"/>
+    <parent link="body"/>
+    <child link="pinion"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.14159265359" upper="3.14159265359"/>
+  </joint>
+  <!-- Link rack -->
+  <link name="rack">
+    <inertial>
+      <origin xyz="0 -0 -0.0508" rpy="0 0 0"/>
+      <mass value="0.0172392"/>
+      <inertia ixx="1.50611e-05" ixy="-0" ixz="0" iyy="1.50611e-05" iyz="-0" izz="4.63418e-07"/>
+    </inertial>
+    <!-- Part rack -->
+    <visual>
+      <origin xyz="0 0 -0.0508" rpy="-0 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/rack.stl"/>
+      </geometry>
+      <material name="rack_material">
+        <color rgba="0.615686 0.811765 0.929412 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.0508" rpy="-0 -0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/rack.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from body to rack -->
+  <joint name="robot_rack_1" type="prismatic">
+    <origin xyz="-0.0596934 0.0196261 0.0617795" rpy="1.5708 -1.101e-09 -1.57077"/>
+    <parent link="body"/>
+    <child link="rack"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-0.0342914" upper="0.0114286"/>
+    <mimic joint="robot_pinion_1" multiplier="-0.025396825368"/>
+  </joint>
+  <!-- Link small_pinion -->
+  <link name="small_pinion">
+    <inertial>
+      <origin xyz="-4.63795e-05 7.93028e-05 -0.00635" rpy="0 0 0"/>
+      <mass value="0.00165611"/>
+      <inertia ixx="3.8828e-08" ixy="-2.84e-10" ixz="0" iyy="3.9147e-08" iyz="0" izz="3.3455e-08"/>
+    </inertial>
+    <!-- Part small_pinion -->
+    <visual>
+      <origin xyz="0 0 -0.00635" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/small_pinion.stl"/>
+      </geometry>
+      <material name="small_pinion_material">
+        <color rgba="0.615686 0.811765 0.929412 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.00635" rpy="1.5708 -0 0"/>
+      <geometry>
+        <mesh filename="package://assets/small_pinion.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from body to small_pinion -->
+  <joint name="robot_secondary_1" type="revolute">
+    <origin xyz="-0.0223628 -0.0128932 0.0554295" rpy="3.14159 1.101e-09 1.57083"/>
+    <parent link="body"/>
+    <child link="small_pinion"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-3.14159265359" upper="3.14159265359"/>
+    <mimic joint="robot_pinion_1" multiplier="-2.0"/>
+  </joint>
+  <!-- Link rack_2 -->
+  <link name="rack_2">
+    <inertial>
+      <origin xyz="-0 -0 -0.0508" rpy="0 0 0"/>
+      <mass value="0.0172392"/>
+      <inertia ixx="1.50611e-05" ixy="-0" ixz="-0" iyy="1.50611e-05" iyz="0" izz="4.63418e-07"/>
+    </inertial>
+    <!-- Part rack_2 -->
+    <visual>
+      <origin xyz="-0 0 -0.0508" rpy="0 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/rack.stl"/>
+      </geometry>
+      <material name="rack_2_material">
+        <color rgba="0.615686 0.811765 0.929412 1"/>
+      </material>
+    </visual>
+    <collision>
+      <origin xyz="-0 0 -0.0508" rpy="0 0 -0"/>
+      <geometry>
+        <mesh filename="package://assets/rack.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <!-- Joint from body to rack_2 -->
+  <joint name="robot_upper_rack_1" type="prismatic">
+    <origin xyz="-0.0596934 0.0196261 0.0744795" rpy="-1.5708 1.101e-09 1.57083"/>
+    <parent link="body"/>
+    <child link="rack_2"/>
+    <axis xyz="0 0 1"/>
+    <limit effort="10" velocity="10" lower="-0.129543" upper="0.0228571"/>
+    <mimic joint="robot_pinion_1" multiplier="-0.050793650736"/>
+  </joint>
+</robot>

@@ -49,6 +49,8 @@
     {"name": "features-masses", "document_id": "3da7edeeb70f989a5edba88b", "version_id": "95d2a553bb22630430b1286f", "assembly": "masses",
      "description": "Built for the tests (tests-v2): parts with and without material, with an overridden mass (#212, #213)"},
      {"name": "relations", "document_id": "b3886d824a80f55f2da14085", "version_id": "a88e6d9769f85a6623ed860d", "assembly": "Robot", "description": "Built for the tests (tests-v1, copy of the #218 test robot): rack and pinion, gear and linear relations"},
-     {"name": "relations-variants", "document_id": "b3886d824a80f55f2da14085", "version_id": "a88e6d9769f85a6623ed860d", "assembly": "Robot - variants", "description": "Same robot, with an inverted DOF (dof_upper_rack_inv) in a relation and a suppressed relation"}
+     {"name": "relations-variants", "document_id": "b3886d824a80f55f2da14085", "version_id": "a88e6d9769f85a6623ed860d", "assembly": "Robot - variants", "description": "Same robot, with an inverted DOF (dof_upper_rack_inv) in a relation and a suppressed relation"},
+     {"name": "relations-moved", "document_id": "b3886d824a80f55f2da14085", "version_id": "16a3fe6d1eb02f73cde58bc4", "assembly": "Robot", "description": "The relations robot moved by Onshape (tests-v2, pinion at 0.45 rad), to check the kinematics of the exports"},
+     {"name": "relations-subassemblies", "document_id": "b3886d824a80f55f2da14085", "version_id": "16a3fe6d1eb02f73cde58bc4", "assembly": "Robot - sub-assemblies", "description": "Two instances of the relations robot, as articulated sub-assemblies with relations"}
   ]
 }

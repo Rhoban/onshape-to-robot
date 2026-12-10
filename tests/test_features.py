@@ -225,6 +225,90 @@ def test_relations_match_the_onshape_pose(tmp_path):
         assert values[target] == pytest.approx(multiplier * values[source], abs=1e-9)
 
 
+def recorded_part_poses(case: str) -> dict:
+    """Part poses solved by Onshape, relative to the body: {instance name: T}"""
+    from onshape_replay import Cassette
+
+    entries = Cassette(case).entries
+    answer = next(e for k, e in entries.items() if "includeMateFeatures" in k)
+    assembly = answer["json"]["rootAssembly"]
+    names = {instance["id"]: instance["name"] for instance in assembly["instances"]}
+    poses = {
+        names[occurrence["path"][0]]: np.array(occurrence["transform"]).reshape(4, 4)
+        for occurrence in assembly["occurrences"]
+    }
+    return {name: np.linalg.inv(poses["Body <1>"]) @ T for name, T in poses.items()}
+
+
+def mujoco_part_poses(model, data, path: Path) -> list:
+    """Frames of the visual parts (mesh frames), relative to the first one"""
+    import mujoco
+
+    geoms = list(ET.parse(path).getroot().find("worldbody").iter("geom"))
+    poses = []
+    for index, geom in enumerate(geoms):
+        if geom.get("class") != "visual":
+            continue
+        body = model.geom_bodyid[index]
+        T_world_body = np.eye(4)
+        T_world_body[:3, :3] = data.xmat[body].reshape(3, 3)
+        T_world_body[:3, 3] = data.xpos[body]
+        rotation = np.zeros(9)
+        mujoco.mju_quat2Mat(rotation, np.array(geom.get("quat").split(), dtype=float))
+        T_body_part = np.eye(4)
+        T_body_part[:3, :3] = rotation.reshape(3, 3)
+        T_body_part[:3, 3] = np.array(geom.get("pos").split(), dtype=float)
+        poses.append(T_world_body @ T_body_part)
+    return [np.linalg.inv(poses[0]) @ T for T in poses]
+
+
+@pytest.mark.parametrize("case", ["relations", "relations-variants"])
+@pytest.mark.parametrize("drive", ["all", "pinion"])
+def test_relations_kinematics_match_onshape(tmp_path, case, drive):
+    """
+    "relations-moved" is the same robot, moved by Onshape (pinion at 0.45 rad).
+    Setting the joints of the export to these mate values (all of them, or only
+    the pinion, the others following the exported relations) gives the part
+    poses solved by Onshape. This checks the joint conventions (including
+    inverted DOFs), and the relations
+    """
+    mujoco = pytest.importorskip("mujoco")
+    path = export(tmp_path, case, "mujoco")
+    model = mujoco.MjModel.from_xml_path(str(path))
+    data = mujoco.MjData(model)
+
+    # Joints at zero: the pose of the case
+    mujoco.mj_kinematics(model, data)
+    initial = recorded_part_poses(case)
+    names = []
+    for T in mujoco_part_poses(model, data, path):
+        matches = [n for n, T2 in initial.items() if np.allclose(T, T2, atol=2e-4)]
+        assert len(matches) >= 1
+        names.append(matches[0])
+    # The two racks are the same part: tell them apart
+    assert len(set(names)) == len(names)
+
+    start, moved = recorded_joint_values(case), recorded_joint_values("relations-moved")
+    for joint, value in moved.items():
+        if case == "relations-variants" and joint == "upper_rack":
+            # dof_upper_rack_inv in the variants: opposite joint coordinate
+            value = -value
+        if drive == "all" or joint == "pinion":
+            data.joint(joint).qpos[0] = value - start[joint]
+    if drive == "pinion":
+        for _ in range(3):
+            for e in range(model.neq):
+                target, source = model.eq_obj1id[e], model.eq_obj2id[e]
+                data.qpos[model.jnt_qposadr[target]] = (
+                    model.eq_data[e][1] * data.qpos[model.jnt_qposadr[source]]
+                )
+    mujoco.mj_kinematics(model, data)
+
+    expected = recorded_part_poses("relations-moved")
+    for name, T in zip(names, mujoco_part_poses(model, data, path)):
+        assert T == pytest.approx(expected[name], abs=2e-4), name
+
+
 def test_relations_inverted_dof_and_suppressed_relation(tmp_path):
     """
     In "Robot - variants", dof_upper_rack_inv is inverted: the (reversed)
@@ -277,6 +361,7 @@ def find_relations(*relations: tuple[str, str, float]) -> dict:
     for dof in assembly.dofs:
         dof.feature_id = dof.name
     assembly.relations = {}
+    assembly.subassembly_instances = []
     assembly.find_relations()
     return {
         target.name: [
@@ -356,8 +441,10 @@ def test_relations_follow_duplicate_dof_names():
             0, 1, Assembly.parse_dof_name(name)[0], Joint.REVOLUTE, np.eye(4), None
         )
         dof.feature_id = id
+        dof.inverted = Assembly.parse_dof_name(name)[1]
         assembly.dofs.append(dof)
     assembly.relations = {}
+    assembly.subassembly_instances = []
     assembly.config = SimpleNamespace(rename_dofs={"a": "motor"})
     assembly.find_relations()
     assembly.finalize_dof_names()
@@ -399,6 +486,71 @@ def test_joint_driven_by_two_relations(tmp_path, capsys):
 
     joint.relation = None
     assert joint.relations == [] and joint.relation is None
+
+
+def test_relations_of_subassemblies(tmp_path):
+    """
+    "Robot - sub-assemblies" has two instances of the relations robot: the
+    relations of each articulated sub-assembly drive its own DOFs (numbered
+    after the instance)
+    """
+    path = export(tmp_path, "relations-subassemblies", "mujoco")
+    k = RACK_PER_PINION
+    assert sorted(mujoco_equalities(path)) == [
+        (f"robot_{joint}_{n}", f"robot_pinion_{n}", pytest.approx(multiplier))
+        for joint, multiplier in [
+            ("rack", k),
+            ("secondary", -2.0),
+            ("upper_rack", 2.0 * k),
+        ]
+        for n in (1, 2)
+    ]
+    load_mujoco(path)
+
+
+def test_relation_of_the_root_between_subassemblies():
+    """
+    A relation of the root assembly can relate mates of sub-assemblies (their
+    occurrence is the path of the instance)
+    """
+    from onshape_to_robot.assembly import DOF, Assembly
+    from onshape_to_robot.robot import Joint
+
+    assembly = Assembly.__new__(Assembly)
+    assembly.dofs = []
+    for instance in ("I1", "I2"):
+        dof = DOF(0, 1, f"pinion_{instance}", Joint.REVOLUTE, np.eye(4), None)
+        dof.source_path, dof.feature_id = [instance], "P"
+        assembly.dofs.append(dof)
+    relation = {
+        "name": "Gear between robots",
+        "relationType": "GEAR",
+        "mates": [
+            {"featureId": "P", "occurrence": ["I1"]},
+            {"featureId": "P", "occurrence": ["I2"]},
+        ],
+        "relationRatio": 3,
+        "reverseDirection": True,
+    }
+    assembly.assembly_data = {
+        "rootAssembly": {
+            "features": [
+                {
+                    "id": "R",
+                    "featureType": "mateRelation",
+                    "suppressed": False,
+                    "featureData": relation,
+                }
+            ]
+        }
+    }
+    assembly.relations = {}
+    assembly.subassembly_instances = []
+    assembly.find_relations()
+    assert {
+        target.name: [(source.name, ratio) for source, ratio, _ in relations]
+        for target, relations in assembly.relations.items()
+    } == {"pinion_I2": [("pinion_I1", 3.0)]}
 
 
 def test_fixed_joint_and_merged_bodies(tmp_path):
