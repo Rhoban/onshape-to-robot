@@ -160,15 +160,17 @@ The following Onshape relations between two ``dof_`` mates are exported by onsha
 
 * **Gear** relations, between two revolute joints,
 * **Linear** relations, between two prismatic (slider) joints,
-* **Rack and pinion** relations, between a revolute and a prismatic joint. The revolute joint (the pinion) is always the source, and the distance per revolution is converted to meters per radian.
+* **Rack and pinion** relations, between a revolute and a prismatic joint. The revolute joint (the pinion) is the source, whatever the order of selection, and the distance per revolution is converted to meters per radian.
 
 For gear and linear relations, be sure to click the **source joint** first, and then the **target joint**. They will be exported as ``<mimic>`` in :doc:`URDF <exporter_urdf>` and :doc:`SDF <exporter_sdf>` formats, and as equality constraints in :doc:`MuJoCo <exporter_mujoco>`. In MuJoCo, joints driven by a relation are not actuated, unless specified otherwise.
 
 .. note::
 
-    A joint can only be driven by one relation in URDF and SDF. If the target of a relation is already driven by another relation, the relation is reversed when possible (its source then follows its target). Otherwise, only the first relation is exported in URDF and SDF, with a warning, while MuJoCo gets all of them.
+    A joint can only be driven by one relation in URDF and SDF. If the target of a relation is already driven by another relation, the relation is reversed when possible (its source then follows its target, even for a rack and pinion relation). Otherwise, only the first relation is exported in URDF and SDF, with a warning, while MuJoCo gets all of them. A relation that would make two joints drive each other is ignored.
 
-    Screw relations are not supported, and are ignored with a warning, as are suppressed relations.
+    When the source of a relation is itself driven by a relation, the joint directly follows the joint driving its source (with the product of the multipliers), since many tools don't support a mimic joint mimicking another one.
+
+    Relations using inverted DOFs (``dof_..._inv``) are supported. Screw relations are not supported, and are ignored with a warning, as are suppressed relations and relations between mates of sub-assemblies.
 
 .. image:: _static/img/gear.png
     :align: center
