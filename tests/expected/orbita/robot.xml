@@ -131,9 +131,9 @@
     <position class="test_export_orbita_mujoco_0" name="ring1_br2" joint="ring1_br2"/>
   </actuator>
   <equality>
-    <connect site1="closing_ring3_br2_1" site2="closing_ring3_br2_2"/>
-    <connect site1="closing_ring3_br2_1_z" site2="closing_ring3_br2_2_z"/>
-    <connect site1="closing_ring2_br2_1" site2="closing_ring2_br2_2"/>
-    <connect site1="closing_ring2_br2_1_z" site2="closing_ring2_br2_2_z"/>
+    <connect site1="closing_ring3_br2_1" site2="closing_ring3_br2_2" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <connect site1="closing_ring3_br2_1_z" site2="closing_ring3_br2_2_z" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <connect site1="closing_ring2_br2_1" site2="closing_ring2_br2_2" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <connect site1="closing_ring2_br2_1_z" site2="closing_ring2_br2_2_z" solref="0.004 1" solimp="0.99 0.999 0.001"/>
   </equality>
 </mujoco>

@@ -15,6 +15,16 @@ from .exporter_utils import (
 )
 from transforms3d.quaternions import mat2quat
 
+# Equality constraints (closing constraints and relations) are soft in MuJoCo.
+# With its defaults (solref="0.02 1" solimp="0.9 0.95 0.001"), closed loops
+# drifted by about 1 cm under gravity: they are made stiffer by default. The
+# time constant of solref can't be below twice the time step (0.002 s by
+# default), MuJoCo raises it otherwise.
+DEFAULT_EQUALITY_ATTRIBUTES = {"solref": "0.004 1", "solimp": "0.99 0.999 0.001"}
+DEFAULT_TIMESTEP = 0.002
+# Above this time constant, closed loops drift noticeably
+SOFT_TIME_CONSTANT = 0.01
+
 
 class ExporterMuJoCo(Exporter):
     def __init__(self, config: Config | None = None):
@@ -27,6 +37,7 @@ class ExporterMuJoCo(Exporter):
         # Meshes of surfaces (no volume), with a shell inertia for MuJoCo
         self.shell_meshes: set = set()
         self.materials: dict = {}
+        self.equalities: dict = {}
 
         if config is not None:
             self.equalities = self.config.get("equalities", {})
@@ -144,26 +155,66 @@ class ExporterMuJoCo(Exporter):
 
         self.append("</actuator>")
 
-    def get_equality_attributes(self, closure: Closure) -> str:
-        all_attributes = {}
+    def get_equality_attributes(self, name1: str, name2: str) -> str:
+        """
+        Attributes of the equality constraint between name1 and name2 (sites
+        of a closing constraint, or joints of a relation): the defaults,
+        overridden by the "equalities" entries matching both names
+        """
+        all_attributes = dict(DEFAULT_EQUALITY_ATTRIBUTES)
         for name, attributes in self.equalities.items():
-            if fnmatch.fnmatch(closure.frame1, name) and fnmatch.fnmatch(
-                closure.frame2, name
-            ):
+            if fnmatch.fnmatch(name1, name) and fnmatch.fnmatch(name2, name):
                 all_attributes.update(attributes)
+        self.check_solref(name1, name2, all_attributes.get("solref"))
 
-        if len(all_attributes) > 0:
-            return (
-                " ".join([f'{key}="{value}"' for key, value in all_attributes.items()])
-                + " "
+        return " ".join(
+            f'{key}="{xml_escape(str(value))}"'
+            for key, value in all_attributes.items()
+            if value is not None
+        ) + " "
+
+    def check_solref(self, name1: str, name2: str, solref) -> None:
+        try:
+            time_constant = float(str(solref).split()[0])
+        except (ValueError, IndexError):
+            return
+        if time_constant <= 0:
+            # Direct stiffness and damping
+            return
+        if time_constant < 2 * DEFAULT_TIMESTEP:
+            print(
+                warning(
+                    f"WARNING: the equality between {name1} and {name2} has a solref "
+                    f"time constant of {time_constant} s, MuJoCo raises it to twice the "
+                    f"time step ({2 * DEFAULT_TIMESTEP} s with the default time step)"
+                )
+            )
+        elif time_constant > SOFT_TIME_CONSTANT:
+            print(
+                warning(
+                    f"WARNING: the equality between {name1} and {name2} is soft (solref "
+                    f"time constant of {time_constant} s): closed loops can drift by "
+                    "several millimeters in simulation"
+                )
             )
 
-        return ""
-
     def add_equalities(self, robot: Robot):
+        relations = [joint for joint in robot.joints if joint.relation is not None]
+        if robot.closures or relations:
+            attributes = " ".join(
+                f'{key}="{value}"' for key, value in DEFAULT_EQUALITY_ATTRIBUTES.items()
+            )
+            print(
+                info(
+                    f"* MuJoCo: {len(robot.closures)} closing constraint(s) and "
+                    f"{len(relations)} relation(s), written as equality constraints "
+                    f"with {attributes} by default (see the \"equalities\" entry)"
+                )
+            )
+
         self.append("<equality>")
         for closure in robot.closures:
-            attributes = self.get_equality_attributes(closure)
+            attributes = self.get_equality_attributes(closure.frame1, closure.frame2)
 
             if closure.closure_type == Closure.FIXED:
                 self.append(
@@ -184,11 +235,12 @@ class ExporterMuJoCo(Exporter):
                     )
                 )
 
-        for joint in robot.joints:
-            if joint.relation is not None:
-                self.append(
-                    f'<joint joint1="{xml_escape(joint.name)}" joint2="{xml_escape(joint.relation.source_joint)}" polycoef="0 {self.config.round(joint.relation.ratio)} 0 0 0" />'
-                )
+        for joint in relations:
+            source = joint.relation.source_joint
+            attributes = self.get_equality_attributes(joint.name, source)
+            self.append(
+                f'<joint joint1="{xml_escape(joint.name)}" joint2="{xml_escape(source)}" polycoef="0 {self.config.round(joint.relation.ratio)} 0 0 0" {attributes}/>'
+            )
 
         self.append("</equality>")
 

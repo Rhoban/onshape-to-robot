@@ -140,7 +140,8 @@ def test_mujoco_loads_and_simulates(case, exports):
     """
     The robot, and the scene (robot with a floor), load in MuJoCo, start with
     their closing constraints and relations satisfied, and simulate for one
-    second without any warning (instability, too many contacts...)
+    second without any warning (instability, too many contacts...), the
+    constraints still satisfied (less than 0.5 mm or 0.5 mrad)
     """
     mujoco = pytest.importorskip("mujoco")
     robot = exports(case, "mujoco")
@@ -159,6 +160,9 @@ def test_mujoco_loads_and_simulates(case, exports):
         }
         assert warnings == {}, path.name
         assert np.all(np.isfinite(data.qpos)) and np.all(np.isfinite(data.qvel))
+        # Closed loops and relations still hold (MuJoCo constraints are soft)
+        equality = data.efc_type[: data.nefc] == mujoco.mjtConstraint.mjCNSTR_EQUALITY
+        assert np.all(np.abs(data.efc_pos[: data.nefc][equality]) < 5e-4), path.name
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)

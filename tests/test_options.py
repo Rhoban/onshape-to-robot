@@ -342,6 +342,66 @@ def test_equalities(tmp_path):
     load_mujoco(path)
 
 
+def mujoco_equalities(path: Path) -> list[dict]:
+    root = ET.parse(path).getroot()
+    return [dict(element.attrib) for element in root.find("equality")]
+
+
+def test_equalities_are_stiff_by_default(tmp_path, capsys):
+    """
+    Closing constraints and relations are made stiffer than the MuJoCo defaults
+    (closed loops drifted by about 1 cm), without warning
+    """
+    for case in "spm", "features-mechanisms":
+        equalities = mujoco_equalities(export(tmp_path / case, case, "mujoco"))
+        assert equalities
+        for equality in equalities:
+            assert equality["solref"] == "0.004 1"
+            assert equality["solimp"] == "0.99 0.999 0.001"
+    output = capsys.readouterr().out
+    assert "written as equality constraints" in output
+    assert "WARNING: the equality" not in output
+
+
+def test_equalities_override_the_defaults(tmp_path, capsys):
+    """
+    An "equalities" entry overrides the default attributes (null removes one),
+    and its key also matches the joints of the relations
+    """
+    equalities = {
+        "closing_*": {"solref": "0.008 1", "solimp": None},
+        "gear_a*": {"solref": "0.005 1"},
+    }
+    spm = mujoco_equalities(
+        export(tmp_path / "spm", "spm", "mujoco", equalities=equalities)
+    )
+    assert all(e["solref"] == "0.008 1" and "solimp" not in e for e in spm)
+    gears = {
+        e["joint1"]: e
+        for e in mujoco_equalities(
+            export(
+                tmp_path / "gears",
+                "features-mechanisms",
+                "mujoco",
+                equalities=equalities,
+            )
+        )
+    }
+    assert gears["gear_a2"]["solref"] == "0.005 1"
+    assert gears["gear_b2"]["solref"] == "0.004 1"
+    assert gears["gear_a2"]["solimp"] == "0.99 0.999 0.001"
+
+
+@pytest.mark.parametrize(
+    "solref, message",
+    [("0.002 1", "MuJoCo raises it to twice the time step"), ("0.02 1", "is soft")],
+)
+def test_equalities_warnings(tmp_path, capsys, solref, message):
+    """A time constant below twice the time step, or a soft one, is warned"""
+    export(tmp_path, "spm", "mujoco", equalities={"*": {"solref": solref}})
+    assert message in capsys.readouterr().out
+
+
 def test_robot_name_and_output_filename(tmp_path):
     directory = tmp_path / "quadruped"
     entries = {
