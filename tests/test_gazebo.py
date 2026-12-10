@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -94,6 +95,21 @@ def has_mimic(models: Path) -> bool:
     return "<mimic" in (models / "robot" / "robot.sdf").read_text()
 
 
+def root_links(models: Path) -> list[str]:
+    """Links that are not the child of a joint (other than to the world)"""
+    model = ET.parse(models / "robot" / "robot.sdf").getroot().find("model")
+    children = {
+        joint.find("child").text
+        for joint in model.findall("joint")
+        if joint.find("parent").text != "world"
+    }
+    return [
+        link.get("name")
+        for link in model.findall("link")
+        if link.get("name") not in children
+    ]
+
+
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
 def test_sdf_loads_and_simulates_in_gazebo(tmp_path, case):
     """Every model loads and simulates in Gazebo (default engine) without error"""
@@ -111,6 +127,8 @@ def test_sdf_mimic_joints_in_gazebo(tmp_path, case):
     models = export_sdf(tmp_path, case["name"])
     if not has_mimic(models):
         pytest.skip("no mimic joint")
+    if len(root_links(models)) > 1:
+        pytest.skip("Bullet Featherstone doesn't support several trees in a model")
     assert (
         gazebo_errors(tmp_path, models, ["--physics-engine", BULLET_FEATHERSTONE]) == []
     )
