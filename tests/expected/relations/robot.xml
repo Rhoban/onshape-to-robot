@@ -73,11 +73,10 @@
   </asset>
   <actuator>
     <position class="test_export_relations_mujoco_0" name="pinion" joint="pinion"/>
-    <position class="test_export_relations_mujoco_0" name="upper_rack" joint="upper_rack" inheritrange="1"/>
   </actuator>
   <equality>
     <joint joint1="rack" joint2="pinion" polycoef="0 -0.025396825368 0 0 0"/>
-    <joint joint1="rack" joint2="upper_rack" polycoef="0 0.5 0 0 0"/>
     <joint joint1="secondary" joint2="pinion" polycoef="0 -2.0 0 0 0"/>
+    <joint joint1="upper_rack" joint2="rack" polycoef="0 2.0 0 0 0"/>
   </equality>
 </mujoco>

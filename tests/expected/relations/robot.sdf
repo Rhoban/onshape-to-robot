@@ -274,6 +274,9 @@
           <lower>-0.149746677309</lower>
           <upper>0.002653322691</upper>
         </limit>
+        <mimic joint="rack">
+          <multiplier>2.0</multiplier>
+        </mimic>
         <dynamics>
           <friction>0.0</friction>
           <damping>0.0</damping>

@@ -111,44 +111,73 @@ def test_gear_relations(tmp_path):
     }
 
 
-def test_rack_and_pinion_and_linear_relations(tmp_path, capsys):
-    """Exercise captured relation features through the normal export pipeline."""
-    urdf = urdf_joints(export(tmp_path / "urdf", "relations", "urdf"))
-    rack_mimic = urdf["rack"].find("mimic")
-    assert rack_mimic.get("joint") == "pinion"
-    assert float(rack_mimic.get("multiplier")) == pytest.approx(
-        -0.15957296 / (2 * np.pi)
-    )
-    secondary_mimic = urdf["secondary"].find("mimic")
-    assert secondary_mimic.get("joint") == "pinion"
-    assert float(secondary_mimic.get("multiplier")) == pytest.approx(-2.0)
-    assert "URDF can only express one mimic relation for rack" in capsys.readouterr().out
+RACK_PER_PINION = -0.15957296 / (2 * np.pi)
 
-    sdf_path = export(tmp_path / "sdf", "relations", "sdf")
-    sdf_root = ET.parse(sdf_path).getroot()
-    rack = next(joint for joint in sdf_root.iter("joint") if joint.get("name") == "rack")
-    rack_mimic = rack.find("axis/mimic")
-    assert rack_mimic.get("joint") == "pinion"
-    assert float(rack_mimic.find("multiplier").text) == pytest.approx(
-        -0.15957296 / (2 * np.pi)
-    )
-    assert "SDF can only express one mimic relation for rack" in capsys.readouterr().out
+
+def test_rack_and_pinion_and_linear_relations(tmp_path, capsys):
+    """
+    "relations": the pinion drives the rack (rack and pinion relation, 6.2824
+    in per turn) and the secondary gear (gear relation, ratio 2), the rack
+    drives the upper rack (linear relation 1 : 0.5, selected from the upper
+    rack to the rack in Onshape, which is reversed so that the rack is only
+    driven by the pinion)
+    """
+    expected = {
+        "rack": ("pinion", RACK_PER_PINION),
+        "secondary": ("pinion", -2.0),
+        "upper_rack": ("rack", 2.0),
+    }
+
+    urdf = urdf_joints(export(tmp_path / "urdf", "relations", "urdf"))
+    mimics = {
+        name: joint.find("mimic")
+        for name, joint in urdf.items()
+        if joint.find("mimic") is not None
+    }
+    assert {
+        name: (mimic.get("joint"), float(mimic.get("multiplier")))
+        for name, mimic in mimics.items()
+    } == {name: (source, pytest.approx(k)) for name, (source, k) in expected.items()}
+
+    sdf_root = ET.parse(export(tmp_path / "sdf", "relations", "sdf")).getroot()
+    mimics = {
+        joint.get("name"): joint.find("axis/mimic")
+        for joint in sdf_root.iter("joint")
+        if joint.find("axis/mimic") is not None
+    }
+    assert {
+        name: (mimic.get("joint"), float(mimic.find("multiplier").text))
+        for name, mimic in mimics.items()
+    } == {name: (source, pytest.approx(k)) for name, (source, k) in expected.items()}
+    assert "can only express one mimic relation" not in capsys.readouterr().out
 
     mujoco_path = export(tmp_path / "mujoco", "relations", "mujoco")
-    mujoco_root = ET.parse(mujoco_path).getroot()
-    equalities = {
-        (joint.get("joint1"), joint.get("joint2")): float(
-            joint.get("polycoef").split()[1]
-        )
-        for joint in mujoco_root.iter("joint")
-        if joint.get("joint1")
-    }
-    assert equalities == {
-        ("rack", "pinion"): pytest.approx(-0.15957296 / (2 * np.pi)),
-        ("rack", "upper_rack"): pytest.approx(0.5),
-        ("secondary", "pinion"): pytest.approx(-2.0),
-    }
+    assert sorted(mujoco_equalities(mujoco_path)) == sorted(
+        (name, source, pytest.approx(k)) for name, (source, k) in expected.items()
+    )
+    # Only the pinion is guessed as actuated
+    actuators = ET.parse(mujoco_path).getroot().find("actuator")
+    assert [actuator.get("joint") for actuator in actuators] == ["pinion"]
     load_mujoco(mujoco_path)
+
+
+def test_relations_mujoco_simulation(tmp_path):
+    """Driving the pinion moves the other joints according to the relations"""
+    mujoco = pytest.importorskip("mujoco")
+    path = export(tmp_path, "relations", "mujoco")
+    model = mujoco.MjModel.from_xml_path(str(path))
+    data = mujoco.MjData(model)
+    data.ctrl[model.actuator("pinion").id] = 0.3
+    for _ in range(3000):
+        mujoco.mj_step(model, data)
+    q = {
+        name: data.joint(name).qpos[0]
+        for name in ["pinion", "rack", "secondary", "upper_rack"]
+    }
+    assert q["pinion"] == pytest.approx(0.3, abs=0.01)
+    assert q["rack"] == pytest.approx(RACK_PER_PINION * q["pinion"], rel=0.01)
+    assert q["secondary"] == pytest.approx(-2.0 * q["pinion"], rel=0.01)
+    assert q["upper_rack"] == pytest.approx(2.0 * q["rack"], rel=0.01)
 
 
 def mujoco_equalities(path: Path) -> list:
@@ -197,15 +226,15 @@ def test_relations_match_the_onshape_pose(tmp_path):
 
 def test_relations_inverted_dof_and_suppressed_relation(tmp_path):
     """
-    In "Robot - variants", dof_upper_rack_inv is inverted: the linear relation
-    (rack = 0.5 x upper rack in Onshape) gets the opposite sign. The suppressed
-    relation "Gear ratio 3" is ignored.
+    In "Robot - variants", dof_upper_rack_inv is inverted: the (reversed)
+    linear relation gets the opposite sign. The suppressed relation "Gear
+    ratio 3" is ignored.
     """
     path = export(tmp_path, "relations-variants", "mujoco")
     assert sorted(mujoco_equalities(path)) == [
-        ("rack", "pinion", pytest.approx(-0.15957296 / (2 * np.pi))),
-        ("rack", "upper_rack", pytest.approx(-0.5)),
+        ("rack", "pinion", pytest.approx(RACK_PER_PINION)),
         ("secondary", "pinion", pytest.approx(-2.0)),
+        ("upper_rack", "rack", pytest.approx(-2.0)),
     ]
     load_mujoco(path)
 

@@ -1187,10 +1187,26 @@ class Assembly:
 
             relation_type, source, target, multiplier = parsed
             relation_name = feature["message"]["name"]
+
+            # A joint driven by two relations can't be expressed in URDF and
+            # SDF, and its source would be guessed as actuated in MuJoCo,
+            # fighting the other relation. The relation is then reversed when
+            # its source is not driven yet (e.g. a rack driven by a pinion,
+            # and driving another rack)
+            reversed_str = ""
+            if (
+                target in self.relations
+                and source not in self.relations
+                and multiplier != 0
+            ):
+                source, target, multiplier = target, source, 1 / multiplier
+                reversed_str = " (reversed, since the other joint is already driven)"
+
             print(
                 success(
                     f"+ Found relation {relation_name} ({relation_type}) "
                     f"mating {[source, target]} with multiplier {multiplier}"
+                    + reversed_str
                 )
             )
             self.relations.setdefault(target, []).append(
@@ -1232,9 +1248,7 @@ class Assembly:
         inverted = {}
         if len(mate_queries) == 2:
             for query in mate_queries:
-                dof_feature = self.get_feature_by_id(
-                    query["message"]["featureId"]
-                )
+                dof_feature = self.get_feature_by_id(query["message"]["featureId"])
                 if dof_feature is None:
                     mate_names = []
                     break
@@ -1261,9 +1275,7 @@ class Assembly:
             return None
         source, target = endpoints
 
-        multiplier = self._relation_multiplier(
-            relation_name, relation_type, parameters
-        )
+        multiplier = self._relation_multiplier(relation_name, relation_type, parameters)
         if multiplier is None:
             return None
         if inverted[source] != inverted[target]:
