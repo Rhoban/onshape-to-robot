@@ -354,6 +354,41 @@ def test_relations_follow_duplicate_dof_names():
     assert assembly.relations == {"x_2": [("motor", -2.0, "GEAR")]}
 
 
+def test_joint_driven_by_two_relations(tmp_path, capsys):
+    """
+    When a joint is driven by two relations that can't be reversed, URDF and
+    SDF get the first one (with a warning) and MuJoCo both; Joint.relation
+    (from before several relations were supported) gives the first one
+    """
+    from helpers import make_config, two_links
+    from onshape_to_robot.exporter_mujoco import ExporterMuJoCo
+    from onshape_to_robot.exporter_sdf import ExporterSDF
+    from onshape_to_robot.exporter_urdf import ExporterURDF
+    from onshape_to_robot.robot import Joint, Relation
+
+    robot = two_links(Joint.REVOLUTE)
+    joint = robot.joints[0]
+    joint.relations = [Relation("m1", 2.0), Relation("m2", 3.0)]
+    assert joint.relation.source_joint == "m1"
+
+    urdf = ExporterURDF(make_config(tmp_path, output_format="urdf")).build(robot)
+    assert re.findall(r"<mimic [^>]*>", urdf) == [
+        '<mimic joint="m1" multiplier="2.0" />'
+    ]
+    assert "URDF can only express one mimic relation for j" in capsys.readouterr().out
+    sdf = ExporterSDF(make_config(tmp_path, output_format="sdf")).build(robot)
+    assert re.findall(r'<mimic joint="([^"]*)"', sdf) == ["m1"]
+    assert "SDF can only express one mimic relation for j" in capsys.readouterr().out
+    mujoco = ExporterMuJoCo(make_config(tmp_path, output_format="mujoco")).build(robot)
+    assert re.findall(r'joint1="j" joint2="([^"]*)" polycoef="0 ([^ ]*) ', mujoco) == [
+        ("m1", "2.0"),
+        ("m2", "3.0"),
+    ]
+
+    joint.relation = None
+    assert joint.relations == [] and joint.relation is None
+
+
 def test_fixed_joint_and_merged_bodies(tmp_path):
     """
     dof_fixed_block is a fixed joint, while the parts attached with fix_spacer

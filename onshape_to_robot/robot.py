@@ -133,12 +133,11 @@ class Joint:
     @property
     def relation(self) -> Relation | None:
         """
-        Backwards-compatible access to a joint's single relation.
-
-        A joint with multiple constraints has no unambiguous singular
-        relation; callers should use ``relations`` in that case.
+        Backwards-compatible access to the relation of a joint: the first one
+        (the one exported in URDF and SDF) if the joint is driven by several
+        relations, see ``relations``
         """
-        if len(self.relations) == 1:
+        if self.relations:
             return self.relations[0]
         return None
 
