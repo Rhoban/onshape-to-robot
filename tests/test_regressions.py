@@ -182,6 +182,27 @@ def test_sdf_names_are_unique(tmp_path):
     assert references <= set(names)
 
 
+def test_sdf_names_are_unique_with_other_collisions(tmp_path):
+    """
+    The new name of a link doesn't collide with an existing link ("b_link"),
+    and a frame named like a joint is renamed
+    """
+    import xml.etree.ElementTree as ET
+
+    robot = two_links(Joint.REVOLUTE, name="b")
+    other = Link("b_link")
+    robot.links.append(other)
+    robot.joints.append(Joint("c", Joint.REVOLUTE, robot.links[0], other, np.eye(4)))
+    robot.links[0].frames["c"] = np.eye(4)
+    model = ET.fromstring(ExporterSDF(make_config(tmp_path)).build(robot)).find("model")
+    names = [
+        element.get("name")
+        for tag in ("link", "joint", "frame")
+        for element in model.findall(tag)
+    ]
+    assert sorted(names) == ["a", "b", "b_link", "b_link_2", "c", "c_frame"]
+
+
 def test_sdf_continuous_joint_is_revolute_without_limits(tmp_path):
     """Gazebo doesn't support continuous joints (it made them fixed)"""
     import xml.etree.ElementTree as ET

@@ -2,6 +2,8 @@ from __future__ import annotations
 import numpy as np
 import os
 import fnmatch
+import re
+from collections import Counter
 from .message import success, warning, info
 from .robot import Robot, Link, Part, Joint, Closure
 from .config import Config
@@ -165,7 +167,7 @@ class ExporterMuJoCo(Exporter):
         for name, attributes in self.equalities.items():
             if fnmatch.fnmatch(name1, name) and fnmatch.fnmatch(name2, name):
                 all_attributes.update(attributes)
-        self.check_solref(name1, name2, all_attributes.get("solref"))
+        self.check_solref(all_attributes.get("solref"))
 
         return " ".join(
             f'{key}="{xml_escape(str(value))}"'
@@ -173,30 +175,44 @@ class ExporterMuJoCo(Exporter):
             if value is not None
         ) + " "
 
-    def check_solref(self, name1: str, name2: str, solref) -> None:
+    def timestep(self) -> float:
+        """Time step of the simulation (MuJoCo default, or set in additional_xml)"""
+        match = re.search(r'timestep\s*=\s*"([^"]+)"', self.additional_xml)
+        try:
+            return float(match.group(1)) if match else DEFAULT_TIMESTEP
+        except ValueError:
+            return DEFAULT_TIMESTEP
+
+    def check_solref(self, solref) -> None:
+        """Counts the equalities with a too low, or soft, time constant"""
         try:
             time_constant = float(str(solref).split()[0])
         except (ValueError, IndexError):
             return
-        if time_constant <= 0:
-            # Direct stiffness and damping
-            return
-        if time_constant < 2 * DEFAULT_TIMESTEP:
-            print(
-                warning(
-                    f"WARNING: the equality between {name1} and {name2} has a solref "
-                    f"time constant of {time_constant} s, MuJoCo raises it to twice the "
-                    f"time step ({2 * DEFAULT_TIMESTEP} s with the default time step)"
-                )
-            )
+        # A negative value is a direct stiffness
+        if 0 < time_constant < 2 * self.timestep():
+            self.solref_issues["low", time_constant] += 1
         elif time_constant > SOFT_TIME_CONSTANT:
-            print(
-                warning(
-                    f"WARNING: the equality between {name1} and {name2} is soft (solref "
-                    f"time constant of {time_constant} s): closed loops can drift by "
-                    "several millimeters in simulation"
+            self.solref_issues["soft", time_constant] += 1
+
+    def warn_solref_issues(self):
+        for (issue, time_constant), count in sorted(self.solref_issues.items()):
+            if issue == "low":
+                print(
+                    warning(
+                        f"WARNING: {count} equality constraint(s) with a solref time "
+                        f"constant of {time_constant} s: MuJoCo raises it to twice the "
+                        f"time step ({2 * self.timestep()} s)"
+                    )
                 )
-            )
+            else:
+                print(
+                    warning(
+                        f"WARNING: {count} equality constraint(s) are soft (solref time "
+                        f"constant of {time_constant} s): closed loops can drift by "
+                        "several millimeters in simulation"
+                    )
+                )
 
     def add_equalities(self, robot: Robot):
         relations = [joint for joint in robot.joints if joint.relation is not None]
@@ -212,6 +228,7 @@ class ExporterMuJoCo(Exporter):
                 )
             )
 
+        self.solref_issues = Counter()
         self.append("<equality>")
         for closure in robot.closures:
             attributes = self.get_equality_attributes(closure.frame1, closure.frame2)
@@ -243,6 +260,7 @@ class ExporterMuJoCo(Exporter):
             )
 
         self.append("</equality>")
+        self.warn_solref_issues()
 
     def add_inertial(self, mass: float, com: np.ndarray, inertia: np.ndarray):
         # Ensuring epsilon masses and inertias

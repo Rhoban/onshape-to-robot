@@ -81,32 +81,51 @@ class ExporterSDF(Exporter):
 
     def find_link_names(self, robot: Robot):
         """
-        SDF forbids a link with the same name as a joint or a frame of the
-        model (e.g. a part "pinion" moved by the DOF "pinion"): such links are
-        suffixed with "_link"
+        SDF forbids two elements of a model (links, joints, frames) with the
+        same name, e.g. a part "pinion" moved by the DOF "pinion". Such links
+        are suffixed with "_link", and such frames with "_frame"
         """
-        taken = {joint.name for joint in robot.joints}
-        for link in robot.links:
-            taken.update(link.frames)
+        joints = {joint.name for joint in robot.joints}
+        frames = {frame for link in robot.links for frame in link.frames}
+        taken = joints | frames | {link.name for link in robot.links}
+
+        def unique(name: str, suffix: str) -> str:
+            new_name, index = f"{name}{suffix}", 2
+            while new_name in taken:
+                new_name, index = f"{name}{suffix}_{index}", index + 1
+            taken.add(new_name)
+            return new_name
+
         self.link_names = {}
         for link in robot.links:
             name = link.name
-            if name in taken:
-                name = f"{link.name}_link"
-                index = 2
-                while name in taken:
-                    name = f"{link.name}_link_{index}"
-                    index += 1
+            # The link must not be named like a joint, a frame, or make its
+            # fixed joint to the world named like a joint
+            if (
+                name in joints
+                or name in frames
+                or (link.fixed and f"{name}_fixed_world" in joints)
+            ):
+                name = unique(link.name, "_link")
                 print(
                     warning(
                         f"WARNING: a joint or frame is named {link.name}, the link "
                         f"{link.name} is named {name} in the SDF"
                     )
                 )
-            taken.add(name)
-            # Fixed joints added to attach links to the world
-            taken.add(f"{name}_fixed_world")
             self.link_names[id(link)] = name
+
+        self.frame_names = {}
+        for link in robot.links:
+            for frame in link.frames:
+                if frame in joints:
+                    self.frame_names[frame] = unique(frame, "_frame")
+                    print(
+                        warning(
+                            f"WARNING: a joint is named {frame}, the frame {frame} is "
+                            f"named {self.frame_names[frame]} in the SDF"
+                        )
+                    )
 
     def link_name(self, link: Link) -> str:
         return self.link_names.get(id(link), link.name)
@@ -323,6 +342,7 @@ class ExporterSDF(Exporter):
         self.append(f"<!-- Frame {xml_comment_escape(frame)} -->")
         T_link_frame = np.linalg.inv(T_world_link) @ T_world_frame
 
+        frame = self.frame_names.get(frame, frame)
         self.append(f'<frame name="{xml_escape(frame)}">')
         self.append(self.pose(T_link_frame, relative_to=self.link_name(link)))
         self.append("</frame>")

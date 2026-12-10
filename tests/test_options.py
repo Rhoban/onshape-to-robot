@@ -394,12 +394,33 @@ def test_equalities_override_the_defaults(tmp_path, capsys):
 
 @pytest.mark.parametrize(
     "solref, message",
-    [("0.002 1", "MuJoCo raises it to twice the time step"), ("0.02 1", "is soft")],
+    [
+        ("0.002 1", "4 equality constraint(s) with a solref time constant of 0.002 s"),
+        ("0.02 1", "4 equality constraint(s) are soft"),
+    ],
 )
 def test_equalities_warnings(tmp_path, capsys, solref, message):
-    """A time constant below twice the time step, or a soft one, is warned"""
+    """
+    A time constant below twice the time step, or a soft one, is warned (once
+    for all the constraints of spm)
+    """
     export(tmp_path, "spm", "mujoco", equalities={"*": {"solref": solref}})
-    assert message in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert message in output
+    assert output.count("WARNING: 4 equality") == 1
+
+
+def test_equalities_timestep_of_additional_xml(tmp_path, capsys):
+    """With a time step of 1 ms (in additional_xml), 0.002 s is allowed"""
+    (tmp_path / "option.xml").write_text('<option timestep="0.001"/>')
+    export(
+        tmp_path,
+        "spm",
+        "mujoco",
+        equalities={"*": {"solref": "0.002 1"}},
+        additional_xml="../option.xml",
+    )
+    assert "equality constraint(s) with a solref" not in capsys.readouterr().out
 
 
 def test_robot_name_and_output_filename(tmp_path):
