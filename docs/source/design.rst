@@ -166,11 +166,11 @@ For gear and linear relations, be sure to click the **source joint** first, and 
 
 .. note::
 
-    A joint can only be driven by one relation in URDF and SDF. If the target of a relation is already driven by another relation, the relation is reversed when possible (its source then follows its target, even for a rack and pinion relation). Otherwise, only the first relation is exported in URDF and SDF, with a warning, while MuJoCo gets all of them. A relation that would make two joints drive each other is ignored.
+    A joint can only be driven by one relation in URDF and SDF. If a joint is driven by several relations, one of them is reversed when possible (its source then follows its target): preferably not a rack and pinion relation, then the one whose source drives the fewest joints. Otherwise, only the first relation is exported in URDF and SDF, with a warning, while MuJoCo gets all of them. A relation that would make two joints drive each other is ignored.
 
     When the source of a relation is itself driven by a relation, the joint directly follows the joint driving its source (with the product of the multipliers), since many tools don't support a mimic joint mimicking another one.
 
-    Relations using inverted DOFs (``dof_..._inv``) are supported. Screw relations are not supported, and are ignored with a warning, as are suppressed relations and relations between mates of sub-assemblies.
+    Relations using inverted DOFs (``dof_..._inv``) are supported. The relations of articulated sub-assemblies are exported too, and a relation can relate mates of sub-assemblies. Screw relations are not supported, and are ignored with a warning, as are suppressed relations.
 
 .. image:: _static/img/gear.png
     :align: center
