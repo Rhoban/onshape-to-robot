@@ -153,10 +153,22 @@ The robot can have multiple links. In that case, the first instance appearing on
 
     In that case, you might consider using multiple URDF files, or :ref:`adding a dummy base link<processor_dummy_base_link>`. However, this will fix all the base links to the base link without freedom.
 
-Gear relations
---------------
+Relations
+---------
 
-Gear relations are exported by onshape-to-robot. Be sure to click the **source joint** first, and then the **target joint**. They will be exported as ``<mimic>`` in :doc:`URDF <exporter_urdf>` and :doc:`SDF <exporter_sdf>` formats, and as equality constraints in :doc:`MuJoCo <exporter_mujoco>`.
+The following Onshape relations between two ``dof_`` mates are exported by onshape-to-robot:
+
+* **Gear** relations, between two revolute joints,
+* **Linear** relations, between two prismatic (slider) joints,
+* **Rack and pinion** relations, between a revolute and a prismatic joint. The revolute joint (the pinion) is always the source, and the distance per revolution is converted to meters per radian.
+
+For gear and linear relations, be sure to click the **source joint** first, and then the **target joint**. They will be exported as ``<mimic>`` in :doc:`URDF <exporter_urdf>` and :doc:`SDF <exporter_sdf>` formats, and as equality constraints in :doc:`MuJoCo <exporter_mujoco>`. In MuJoCo, joints driven by a relation are not actuated, unless specified otherwise.
+
+.. note::
+
+    A joint can only be driven by one relation in URDF and SDF. If the target of a relation is already driven by another relation, the relation is reversed when possible (its source then follows its target). Otherwise, only the first relation is exported in URDF and SDF, with a warning, while MuJoCo gets all of them.
+
+    Screw relations are not supported, and are ignored with a warning, as are suppressed relations.
 
 .. image:: _static/img/gear.png
     :align: center
