@@ -158,32 +158,39 @@ def test_mesh_filename_uses_forward_slashes():
     assert Mesh(None).filename is None
 
 
-def test_sdf_loads_in_gazebo(tmp_path):
-    if shutil.which("gz") is None:
-        # The Gazebo job of the workflow sets O2R_REQUIRE_GAZEBO, so that a
-        # broken Gazebo installation makes the test fail instead of skipping it
-        if os.environ.get("O2R_REQUIRE_GAZEBO"):
-            pytest.fail("Gazebo (gz) not found, but O2R_REQUIRE_GAZEBO is set")
-        pytest.skip("Gazebo (gz) not installed")
-    models = tmp_path / "models"
-    run_cli(
-        "quadruped", models / "quad_dir", {"output_format": "sdf", "robot_name": "quad"}
-    )
-    world = tmp_path / "world.sdf"
-    world.write_text(
-        '<?xml version="1.0" ?><sdf version="1.7"><world name="test">'
-        "<include><uri>model://quad_dir</uri></include></world></sdf>"
-    )
-    result = subprocess.run(
-        ["gz", "sim", "-s", "-r", "--iterations", "10", "-v", "3", str(world)],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        env={**os.environ, "GZ_SIM_RESOURCE_PATH": str(models)},
-    )
-    log = result.stdout + result.stderr
-    assert "Failed to load a world" not in log
-    assert "could not be resolved" not in log
+def test_sdf_names_are_unique(tmp_path):
+    """
+    SDF forbids a link with the same name as a joint or a frame (Gazebo refused
+    such models): the link "b", moved by the joint "b", and the link "a",
+    carrying the frame "a", are renamed in the SDF, with all their references
+    """
+    import xml.etree.ElementTree as ET
+
+    robot = two_links(Joint.REVOLUTE, name="b")
+    robot.links[0].fixed = True
+    robot.links[0].frames["a"] = np.eye(4)
+    model = ET.fromstring(ExporterSDF(make_config(tmp_path)).build(robot)).find("model")
+    names = [
+        element.get("name")
+        for tag in ("link", "joint", "frame")
+        for element in model.findall(tag)
+    ]
+    assert sorted(names) == ["a", "a_link", "a_link_fixed_world", "b", "b_link"]
+    joint = next(j for j in model.findall("joint") if j.get("name") == "b")
+    assert (joint.find("parent").text, joint.find("child").text) == ("a_link", "b_link")
+    references = {e.get("relative_to") for e in model.iter() if e.get("relative_to")}
+    assert references <= set(names)
+
+
+def test_sdf_continuous_joint_is_revolute_without_limits(tmp_path):
+    """Gazebo doesn't support continuous joints (it made them fixed)"""
+    import xml.etree.ElementTree as ET
+
+    sdf = ExporterSDF(make_config(tmp_path)).build(two_links(Joint.CONTINUOUS))
+    joint = ET.fromstring(sdf).find("model/joint")
+    assert joint.get("type") == "revolute"
+    assert joint.find("axis/limit/lower") is None
+    assert joint.find("axis/limit/upper") is None
 
 
 # ------------------------------------------------------------------- config

@@ -86,7 +86,7 @@
       </collision>
     </link>
     <!-- Link part2 -->
-    <link name="part2">
+    <link name="part2_link">
       <inertial>
         <pose>6.624e-09 -1.7e-10 -0.0149478 0 0 0</pose>
         <mass>0.148575</mass>
@@ -102,7 +102,7 @@
       <pose relative_to="part2">0 0 0 0 -0 0</pose>
       <!-- Part part2 -->
       <visual name="part2_visual_mesh_1">
-        <pose relative_to="part2">0 0 0.106 3.14159 -0 -0</pose>
+        <pose relative_to="part2_link">0 0 0.106 3.14159 -0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_adjustable_height_1/assets/part2.stl</uri>
@@ -116,7 +116,7 @@
         </material>
       </visual>
       <collision name="part2_collision_mesh_2">
-        <pose relative_to="part2">0 0 0.106 3.14159 -0 -0</pose>
+        <pose relative_to="part2_link">0 0 0.106 3.14159 -0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_adjustable_height_1/assets/part2.stl</uri>
@@ -125,7 +125,7 @@
       </collision>
     </link>
     <!-- Link part3 -->
-    <link name="part3">
+    <link name="part3_link">
       <inertial>
         <pose>-3.0623e-08 -0.0314519 -0.02 0 0 0</pose>
         <mass>0.642728</mass>
@@ -141,7 +141,7 @@
       <pose relative_to="part3">0 0 0 0 -0 0</pose>
       <!-- Part part3 -->
       <visual name="part3_visual_mesh_1">
-        <pose relative_to="part3">0 0.131 -0.02 1.5708 1.5708 0</pose>
+        <pose relative_to="part3_link">0 0.131 -0.02 1.5708 1.5708 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_adjustable_height_1/assets/part3.stl</uri>
@@ -155,7 +155,7 @@
         </material>
       </visual>
       <collision name="part3_collision_mesh_2">
-        <pose relative_to="part3">0 0.131 -0.02 1.5708 1.5708 0</pose>
+        <pose relative_to="part3_link">0 0.131 -0.02 1.5708 1.5708 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_adjustable_height_1/assets/part3.stl</uri>
@@ -164,7 +164,7 @@
       </collision>
     </link>
     <!-- Link part4 -->
-    <link name="part4">
+    <link name="part4_link">
       <inertial>
         <pose>-3.5461e-08 -0.0331362 -0.02 0 0 0</pose>
         <mass>0.64593</mass>
@@ -180,7 +180,7 @@
       <pose relative_to="part4">0 0 0 0 -0 0</pose>
       <!-- Part part4 -->
       <visual name="part4_visual_mesh_1">
-        <pose relative_to="part4">0 0.2285 -0.02 1.5708 1.5708 0</pose>
+        <pose relative_to="part4_link">0 0.2285 -0.02 1.5708 1.5708 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_adjustable_height_1/assets/part4.stl</uri>
@@ -194,7 +194,7 @@
         </material>
       </visual>
       <collision name="part4_collision_mesh_2">
-        <pose relative_to="part4">0 0.2285 -0.02 1.5708 1.5708 0</pose>
+        <pose relative_to="part4_link">0 0.2285 -0.02 1.5708 1.5708 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_adjustable_height_1/assets/part4.stl</uri>
@@ -204,13 +204,13 @@
     </link>
     <!-- Frame tip -->
     <frame name="tip">
-      <pose relative_to="part4">0 -0.1325 -0.02 1.5708 -0 -0</pose>
+      <pose relative_to="part4_link">0 -0.1325 -0.02 1.5708 -0 -0</pose>
     </frame>
     <!-- Joint from part3 to part4 -->
     <joint name="part4" type="revolute">
-      <pose relative_to="part3">0 -0.0975 0 0 -0 -0</pose>
-      <parent>part3</parent>
-      <child>part4</child>
+      <pose relative_to="part3_link">0 -0.0975 0 0 -0 -0</pose>
+      <parent>part3_link</parent>
+      <child>part4_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>
@@ -227,9 +227,9 @@
     </joint>
     <!-- Joint from part2 to part3 -->
     <joint name="part3" type="revolute">
-      <pose relative_to="part2">-0.02 0 -0.025 1.5708 0 -1.5708</pose>
-      <parent>part2</parent>
-      <child>part3</child>
+      <pose relative_to="part2_link">-0.02 0 -0.025 1.5708 0 -1.5708</pose>
+      <parent>part2_link</parent>
+      <child>part3_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>
@@ -248,7 +248,7 @@
     <joint name="part2" type="revolute">
       <pose relative_to="part1">-0 0 0.053 -3.14159 0 -0</pose>
       <parent>part1</parent>
-      <child>part2</child>
+      <child>part2_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>

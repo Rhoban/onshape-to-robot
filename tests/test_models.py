@@ -137,12 +137,28 @@ def single_tree(links: list, joints: dict, root_parent=None) -> list:
 # ------------------------------------------------------------------- tests
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
 def test_mujoco_loads_and_simulates(case, exports):
+    """
+    The robot, and the scene (robot with a floor), load in MuJoCo, start with
+    their closing constraints and relations satisfied, and simulate for one
+    second without any warning (instability, too many contacts...)
+    """
     mujoco = pytest.importorskip("mujoco")
-    model = mujoco.MjModel.from_xml_path(str(exports(case, "mujoco")))
-    data = mujoco.MjData(model)
-    for _ in range(50):
-        mujoco.mj_step(model, data)
-    assert np.all(np.isfinite(data.qpos))
+    robot = exports(case, "mujoco")
+    for path in robot, robot.parent / "scene.xml":
+        model = mujoco.MjModel.from_xml_path(str(path))
+        data = mujoco.MjData(model)
+        mujoco.mj_forward(model, data)
+        equality = data.efc_type[: data.nefc] == mujoco.mjtConstraint.mjCNSTR_EQUALITY
+        assert np.all(np.abs(data.efc_pos[: data.nefc][equality]) < 1e-6), path.name
+        for _ in range(round(1 / model.opt.timestep)):
+            mujoco.mj_step(model, data)
+        warnings = {
+            mujoco.mjtWarning(index).name: warning.number
+            for index, warning in enumerate(data.warning)
+            if warning.number
+        }
+        assert warnings == {}, path.name
+        assert np.all(np.isfinite(data.qpos)) and np.all(np.isfinite(data.qvel))
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
@@ -190,7 +206,12 @@ def test_formats_are_consistent(case, exports):
         if mujoco["joints"][name]["limits"] is not None:
             assert np.allclose(joint["limits"], mujoco["joints"][name]["limits"]), name
         if name in urdf_joints:
-            assert urdf_joints[name]["type"] == joint["type"], name
+            if urdf_joints[name]["type"] == "continuous":
+                # SDF: a revolute joint without limits (Gazebo doesn't support
+                # continuous joints)
+                assert joint["type"] == "revolute" and joint["limits"] is None, name
+            else:
+                assert urdf_joints[name]["type"] == joint["type"], name
             if joint["limits"] is not None:
                 # URDF numbers are written with 6 significant digits
                 assert np.allclose(

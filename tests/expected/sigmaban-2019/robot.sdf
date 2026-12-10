@@ -1233,7 +1233,7 @@
       </collision>
     </link>
     <!-- Link right_knee -->
-    <link name="right_knee">
+    <link name="right_knee_link">
       <inertial>
         <pose>0.000188839 -0.092394 0.0273957 0 0 0</pose>
         <mass>0.202752</mass>
@@ -1249,7 +1249,7 @@
       <pose relative_to="right_hip_pitch">0 0 0 0 -0 0</pose>
       <!-- Part fr05_s101_5 -->
       <visual name="fr05_s101_5_visual_mesh_1">
-        <pose relative_to="right_knee">-0.0145 -0.0855 0.007 1.5708 0 0</pose>
+        <pose relative_to="right_knee_link">-0.0145 -0.0855 0.007 1.5708 0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/fr05_s101.stl</uri>
@@ -1263,7 +1263,7 @@
         </material>
       </visual>
       <collision name="fr05_s101_5_collision_mesh_2">
-        <pose relative_to="right_knee">-0.0145 -0.0855 0.007 1.5708 0 0</pose>
+        <pose relative_to="right_knee_link">-0.0145 -0.0855 0.007 1.5708 0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/fr05_s101.stl</uri>
@@ -1272,7 +1272,7 @@
       </collision>
       <!-- Part hn05_i101_4 -->
       <visual name="hn05_i101_4_visual_mesh_1">
-        <pose relative_to="right_knee">0 -0.14 0.04822 0 -0 0.29763</pose>
+        <pose relative_to="right_knee_link">0 -0.14 0.04822 0 -0 0.29763</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/hn05_i101.stl</uri>
@@ -1286,7 +1286,7 @@
         </material>
       </visual>
       <collision name="hn05_i101_4_collision_mesh_2">
-        <pose relative_to="right_knee">0 -0.14 0.04822 0 -0 0.29763</pose>
+        <pose relative_to="right_knee_link">0 -0.14 0.04822 0 -0 0.29763</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/hn05_i101.stl</uri>
@@ -1295,7 +1295,7 @@
       </collision>
       <!-- Part mf128zz_4 -->
       <visual name="mf128zz_4_visual_mesh_1">
-        <pose relative_to="right_knee">0 -0.14 0.05178 -3.14159 0 -1.179</pose>
+        <pose relative_to="right_knee_link">0 -0.14 0.05178 -3.14159 0 -1.179</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/mf128zz.stl</uri>
@@ -1309,7 +1309,7 @@
         </material>
       </visual>
       <collision name="mf128zz_4_collision_mesh_2">
-        <pose relative_to="right_knee">0 -0.14 0.05178 -3.14159 0 -1.179</pose>
+        <pose relative_to="right_knee_link">0 -0.14 0.05178 -3.14159 0 -1.179</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/mf128zz.stl</uri>
@@ -1318,7 +1318,7 @@
       </collision>
       <!-- Part rx64_cap_3 -->
       <visual name="rx64_cap_3_visual_mesh_1">
-        <pose relative_to="right_knee">0 -0.14 0.0505 0 0 -1.1495</pose>
+        <pose relative_to="right_knee_link">0 -0.14 0.0505 0 0 -1.1495</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/rx64_cap.stl</uri>
@@ -1332,7 +1332,7 @@
         </material>
       </visual>
       <collision name="rx64_cap_3_collision_mesh_2">
-        <pose relative_to="right_knee">0 -0.14 0.0505 0 0 -1.1495</pose>
+        <pose relative_to="right_knee_link">0 -0.14 0.0505 0 0 -1.1495</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/rx64_cap.stl</uri>
@@ -1341,7 +1341,7 @@
       </collision>
       <!-- Part mx106_3 -->
       <visual name="mx106_3_visual_mesh_1">
-        <pose relative_to="right_knee">0 -0.14 0.026 -3.14159 -0 0</pose>
+        <pose relative_to="right_knee_link">0 -0.14 0.026 -3.14159 -0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/mx106.stl</uri>
@@ -1355,7 +1355,7 @@
         </material>
       </visual>
       <collision name="mx106_3_collision_mesh_2">
-        <pose relative_to="right_knee">0 -0.14 0.026 -3.14159 -0 0</pose>
+        <pose relative_to="right_knee_link">0 -0.14 0.026 -3.14159 -0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/mx106.stl</uri>
@@ -1364,7 +1364,7 @@
       </collision>
       <!-- Part u_base_64 -->
       <visual name="u_base_64_visual_mesh_1">
-        <pose relative_to="right_knee">0 -0.0855 0.026 -1.5708 1.5708 0</pose>
+        <pose relative_to="right_knee_link">0 -0.0855 0.026 -1.5708 1.5708 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_base_64.stl</uri>
@@ -1378,7 +1378,7 @@
         </material>
       </visual>
       <collision name="u_base_64_collision_mesh_2">
-        <pose relative_to="right_knee">0 -0.0855 0.026 -1.5708 1.5708 0</pose>
+        <pose relative_to="right_knee_link">0 -0.0855 0.026 -1.5708 1.5708 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_base_64.stl</uri>
@@ -1387,7 +1387,7 @@
       </collision>
       <!-- Part u_side_femur_mir -->
       <visual name="u_side_femur_mir_visual_mesh_1">
-        <pose relative_to="right_knee">0 -0.0855 0.009 0 -0 0</pose>
+        <pose relative_to="right_knee_link">0 -0.0855 0.009 0 -0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_side_femur_mir.stl</uri>
@@ -1401,7 +1401,7 @@
         </material>
       </visual>
       <collision name="u_side_femur_mir_collision_mesh_2">
-        <pose relative_to="right_knee">0 -0.0855 0.009 0 -0 0</pose>
+        <pose relative_to="right_knee_link">0 -0.0855 0.009 0 -0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_side_femur_mir.stl</uri>
@@ -1410,7 +1410,7 @@
       </collision>
       <!-- Part u_side_femur -->
       <visual name="u_side_femur_visual_mesh_1">
-        <pose relative_to="right_knee">0 -0.0855 -0.003 -0 0 -0</pose>
+        <pose relative_to="right_knee_link">0 -0.0855 -0.003 -0 0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_side_femur.stl</uri>
@@ -1424,7 +1424,7 @@
         </material>
       </visual>
       <collision name="u_side_femur_collision_mesh_2">
-        <pose relative_to="right_knee">0 -0.0855 -0.003 -0 0 -0</pose>
+        <pose relative_to="right_knee_link">0 -0.0855 -0.003 -0 0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_side_femur.stl</uri>
@@ -2421,8 +2421,8 @@
     </joint>
     <!-- Joint from right_knee to tibia -->
     <joint name="right_knee" type="revolute">
-      <pose relative_to="right_knee">0 -0.14 0 -0 -0 -3.14159</pose>
-      <parent>right_knee</parent>
+      <pose relative_to="right_knee_link">0 -0.14 0 -0 -0 -3.14159</pose>
+      <parent>right_knee_link</parent>
       <child>tibia</child>
       <axis>
         <xyz>0 0 1</xyz>
@@ -2442,7 +2442,7 @@
     <joint name="right_hip_pitch" type="revolute">
       <pose relative_to="mx106_block_mir">-0.026 -0 0.0234 -0 1.5708 0</pose>
       <parent>mx106_block_mir</parent>
-      <child>right_knee</child>
+      <child>right_knee_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>
@@ -2919,7 +2919,7 @@
       </collision>
     </link>
     <!-- Link left_knee -->
-    <link name="left_knee">
+    <link name="left_knee_link">
       <inertial>
         <pose>-0.000185582 0.092394 -0.0271483 0 0 0</pose>
         <mass>0.202752</mass>
@@ -2935,7 +2935,7 @@
       <pose relative_to="left_hip_pitch">0 0 0 0 -0 0</pose>
       <!-- Part fr05_s101_10 -->
       <visual name="fr05_s101_10_visual_mesh_1">
-        <pose relative_to="left_knee">0.0145 0.0855 -0.045 1.5708 0 3.14159</pose>
+        <pose relative_to="left_knee_link">0.0145 0.0855 -0.045 1.5708 0 3.14159</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/fr05_s101.stl</uri>
@@ -2949,7 +2949,7 @@
         </material>
       </visual>
       <collision name="fr05_s101_10_collision_mesh_2">
-        <pose relative_to="left_knee">0.0145 0.0855 -0.045 1.5708 0 3.14159</pose>
+        <pose relative_to="left_knee_link">0.0145 0.0855 -0.045 1.5708 0 3.14159</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/fr05_s101.stl</uri>
@@ -2958,7 +2958,7 @@
       </collision>
       <!-- Part hn05_i101_11 -->
       <visual name="hn05_i101_11_visual_mesh_1">
-        <pose relative_to="left_knee">-0 0.14 -0.04822 -3.14159 -0 0.485963</pose>
+        <pose relative_to="left_knee_link">-0 0.14 -0.04822 -3.14159 -0 0.485963</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/hn05_i101.stl</uri>
@@ -2972,7 +2972,7 @@
         </material>
       </visual>
       <collision name="hn05_i101_11_collision_mesh_2">
-        <pose relative_to="left_knee">-0 0.14 -0.04822 -3.14159 -0 0.485963</pose>
+        <pose relative_to="left_knee_link">-0 0.14 -0.04822 -3.14159 -0 0.485963</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/hn05_i101.stl</uri>
@@ -2981,7 +2981,7 @@
       </collision>
       <!-- Part mf128zz_11 -->
       <visual name="mf128zz_11_visual_mesh_1">
-        <pose relative_to="left_knee">-0 0.14 -0.05178 -0 -0 1.96259</pose>
+        <pose relative_to="left_knee_link">-0 0.14 -0.05178 -0 -0 1.96259</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/mf128zz.stl</uri>
@@ -2995,7 +2995,7 @@
         </material>
       </visual>
       <collision name="mf128zz_11_collision_mesh_2">
-        <pose relative_to="left_knee">-0 0.14 -0.05178 -0 -0 1.96259</pose>
+        <pose relative_to="left_knee_link">-0 0.14 -0.05178 -0 -0 1.96259</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/mf128zz.stl</uri>
@@ -3004,7 +3004,7 @@
       </collision>
       <!-- Part rx64_cap_8 -->
       <visual name="rx64_cap_8_visual_mesh_1">
-        <pose relative_to="left_knee">-0 0.14 -0.0505 3.14159 -0 1.93309</pose>
+        <pose relative_to="left_knee_link">-0 0.14 -0.0505 3.14159 -0 1.93309</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/rx64_cap.stl</uri>
@@ -3018,7 +3018,7 @@
         </material>
       </visual>
       <collision name="rx64_cap_8_collision_mesh_2">
-        <pose relative_to="left_knee">-0 0.14 -0.0505 3.14159 -0 1.93309</pose>
+        <pose relative_to="left_knee_link">-0 0.14 -0.0505 3.14159 -0 1.93309</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/rx64_cap.stl</uri>
@@ -3027,7 +3027,7 @@
       </collision>
       <!-- Part mx106_8 -->
       <visual name="mx106_8_visual_mesh_1">
-        <pose relative_to="left_knee">-0 0.14 -0.026 0 -0 0</pose>
+        <pose relative_to="left_knee_link">-0 0.14 -0.026 0 -0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/mx106.stl</uri>
@@ -3041,7 +3041,7 @@
         </material>
       </visual>
       <collision name="mx106_8_collision_mesh_2">
-        <pose relative_to="left_knee">-0 0.14 -0.026 0 -0 0</pose>
+        <pose relative_to="left_knee_link">-0 0.14 -0.026 0 -0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/mx106.stl</uri>
@@ -3050,7 +3050,7 @@
       </collision>
       <!-- Part u_base_64_2 -->
       <visual name="u_base_64_2_visual_mesh_1">
-        <pose relative_to="left_knee">0 0.0855 -0.026 1.5708 -1.5708 0</pose>
+        <pose relative_to="left_knee_link">0 0.0855 -0.026 1.5708 -1.5708 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_base_64.stl</uri>
@@ -3064,7 +3064,7 @@
         </material>
       </visual>
       <collision name="u_base_64_2_collision_mesh_2">
-        <pose relative_to="left_knee">0 0.0855 -0.026 1.5708 -1.5708 0</pose>
+        <pose relative_to="left_knee_link">0 0.0855 -0.026 1.5708 -1.5708 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_base_64.stl</uri>
@@ -3073,7 +3073,7 @@
       </collision>
       <!-- Part u_side_femur_mir_2 -->
       <visual name="u_side_femur_mir_2_visual_mesh_1">
-        <pose relative_to="left_knee">0 0.0855 -0.009 -3.14159 -0 -0</pose>
+        <pose relative_to="left_knee_link">0 0.0855 -0.009 -3.14159 -0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_side_femur_mir.stl</uri>
@@ -3087,7 +3087,7 @@
         </material>
       </visual>
       <collision name="u_side_femur_mir_2_collision_mesh_2">
-        <pose relative_to="left_knee">0 0.0855 -0.009 -3.14159 -0 -0</pose>
+        <pose relative_to="left_knee_link">0 0.0855 -0.009 -3.14159 -0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_side_femur_mir.stl</uri>
@@ -3096,7 +3096,7 @@
       </collision>
       <!-- Part u_side_femur_2 -->
       <visual name="u_side_femur_2_visual_mesh_1">
-        <pose relative_to="left_knee">0 0.0855 0.003 -3.14159 -0 -0</pose>
+        <pose relative_to="left_knee_link">0 0.0855 0.003 -3.14159 -0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_side_femur.stl</uri>
@@ -3110,7 +3110,7 @@
         </material>
       </visual>
       <collision name="u_side_femur_2_collision_mesh_2">
-        <pose relative_to="left_knee">0 0.0855 0.003 -3.14159 -0 -0</pose>
+        <pose relative_to="left_knee_link">0 0.0855 0.003 -3.14159 -0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_sigmaban_2019_sdf_0/assets/u_side_femur.stl</uri>
@@ -4107,8 +4107,8 @@
     </joint>
     <!-- Joint from left_knee to tibia_2 -->
     <joint name="left_knee" type="revolute">
-      <pose relative_to="left_knee">-0 0.14 0 0 -0 0</pose>
-      <parent>left_knee</parent>
+      <pose relative_to="left_knee_link">-0 0.14 0 0 -0 0</pose>
+      <parent>left_knee_link</parent>
       <child>tibia_2</child>
       <axis>
         <xyz>0 0 1</xyz>
@@ -4128,7 +4128,7 @@
     <joint name="left_hip_pitch" type="revolute">
       <pose relative_to="mx106_block_2">0.026 0 0.0234 -3.14159 -1.5708 0</pose>
       <parent>mx106_block_2</parent>
-      <child>left_knee</child>
+      <child>left_knee_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>

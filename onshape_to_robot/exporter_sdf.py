@@ -1,7 +1,7 @@
 from __future__ import annotations
 import numpy as np
 import os
-from .message import success
+from .message import success, warning
 from .robot import Robot, Link, Part, Joint
 from .config import Config
 from .geometry import Box, Cylinder, Sphere, Mesh, Shape
@@ -66,6 +66,8 @@ class ExporterSDF(Exporter):
         self.append('<sdf version="1.7">')
         self.append(f'<model name="{xml_escape(robot.name)}">')
 
+        self.find_link_names(robot)
+
         for base_link in robot.base_links:
             self.add_link(robot, base_link)
 
@@ -76,6 +78,38 @@ class ExporterSDF(Exporter):
         self.append("</sdf>")
 
         return self.xml
+
+    def find_link_names(self, robot: Robot):
+        """
+        SDF forbids a link with the same name as a joint or a frame of the
+        model (e.g. a part "pinion" moved by the DOF "pinion"): such links are
+        suffixed with "_link"
+        """
+        taken = {joint.name for joint in robot.joints}
+        for link in robot.links:
+            taken.update(link.frames)
+        self.link_names = {}
+        for link in robot.links:
+            name = link.name
+            if name in taken:
+                name = f"{link.name}_link"
+                index = 2
+                while name in taken:
+                    name = f"{link.name}_link_{index}"
+                    index += 1
+                print(
+                    warning(
+                        f"WARNING: a joint or frame is named {link.name}, the link "
+                        f"{link.name} is named {name} in the SDF"
+                    )
+                )
+            taken.add(name)
+            # Fixed joints added to attach links to the world
+            taken.add(f"{name}_fixed_world")
+            self.link_names[id(link)] = name
+
+    def link_name(self, link: Link) -> str:
+        return self.link_names.get(id(link), link.name)
 
     def add_inertial(
         self, mass: float, com: np.ndarray, inertia: np.ndarray, frame: str = ""
@@ -134,7 +168,7 @@ class ExporterSDF(Exporter):
         self.append(f'<{node} name="{xml_escape(part.name)}_{node}_mesh_{mesh_n}">')
 
         T_link_part = np.linalg.inv(T_world_link) @ part.T_world_part
-        self.append(self.pose(T_link_part, relative_to=link.name))
+        self.append(self.pose(T_link_part, relative_to=self.link_name(link)))
 
         mesh_file = uri_path(mesh.filename)
         # Gazebo resolves model:// URIs with the name of the model directory
@@ -173,7 +207,7 @@ class ExporterSDF(Exporter):
         T_link_shape = (
             np.linalg.inv(T_world_link) @ part.T_world_part @ shape.T_part_shape
         )
-        self.append(self.pose(T_link_shape, relative_to=link.name))
+        self.append(self.pose(T_link_shape, relative_to=self.link_name(link)))
 
         self.append("<geometry>")
         if isinstance(shape, Box):
@@ -222,13 +256,16 @@ class ExporterSDF(Exporter):
         self.append(f"<!-- Joint from {xml_comment_escape(joint.parent.name)} to {xml_comment_escape(joint.child.name)} -->")
 
         joint_type = joint.properties.get("type", joint.joint_type)
-        self.append(f'<joint name="{xml_escape(joint.name)}" type="{joint_type}">')
+        # Continuous joints are revolute joints without limits (Gazebo doesn't
+        # support the continuous type, and replaces it with a fixed joint)
+        sdf_type = "revolute" if joint_type == "continuous" else joint_type
+        self.append(f'<joint name="{xml_escape(joint.name)}" type="{sdf_type}">')
 
         T_link_joint = np.linalg.inv(T_world_link) @ joint.T_world_joint
-        self.append(self.pose(T_link_joint, relative_to=joint.parent.name))
+        self.append(self.pose(T_link_joint, relative_to=self.link_name(joint.parent)))
 
-        self.append(f"<parent>{xml_escape(joint.parent.name)}</parent>")
-        self.append(f"<child>{xml_escape(joint.child.name)}</child>")
+        self.append(f"<parent>{xml_escape(self.link_name(joint.parent))}</parent>")
+        self.append(f"<child>{xml_escape(self.link_name(joint.child))}</child>")
 
         # Fixed and ball joints have no axis
         if joint_type in ("fixed", "ball"):
@@ -287,7 +324,7 @@ class ExporterSDF(Exporter):
         T_link_frame = np.linalg.inv(T_world_link) @ T_world_frame
 
         self.append(f'<frame name="{xml_escape(frame)}">')
-        self.append(self.pose(T_link_frame, relative_to=link.name))
+        self.append(self.pose(T_link_frame, relative_to=self.link_name(link)))
         self.append("</frame>")
 
     def add_link(self, robot: Robot, link: Link, joint: Joint = None):
@@ -295,7 +332,7 @@ class ExporterSDF(Exporter):
         Adds a link recursively to the SDF file
         """
         self.append(f"<!-- Link {xml_comment_escape(link.name)} -->")
-        self.append(f'<link name="{xml_escape(link.name)}">')
+        self.append(f'<link name="{xml_escape(self.link_name(link))}">')
 
         T_world_link = np.eye(4)
         if joint is not None:
@@ -303,7 +340,7 @@ class ExporterSDF(Exporter):
 
         # Adding inertial properties
         mass, com, inertia = link.get_dynamics(T_world_link)
-        self.add_inertial(mass, com, inertia, link.name)
+        self.add_inertial(mass, com, inertia, self.link_name(link))
 
         relative_to = ""
         if joint is not None:
@@ -318,9 +355,10 @@ class ExporterSDF(Exporter):
         self.append("</link>")
 
         if link.fixed:
-            self.append(f'<joint name="{xml_escape(link.name)}_fixed_world" type="fixed">')
+            name = xml_escape(self.link_name(link))
+            self.append(f'<joint name="{name}_fixed_world" type="fixed">')
             self.append(f"<parent>world</parent>")
-            self.append(f"<child>{xml_escape(link.name)}</child>")
+            self.append(f"<child>{name}</child>")
             self.append("</joint>")
 
         # Adding frames attached to current link
