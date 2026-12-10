@@ -246,41 +246,35 @@ def find_relations(*relations: tuple[str, str, float]) -> dict:
     revolute DOFs, in this order
     """
     from onshape_to_robot.assembly import DOF, Assembly
-    from onshape_to_robot.expression import ExpressionParser
     from onshape_to_robot.robot import Joint
 
     names = sorted({name for relation in relations for name in relation[:2]})
     features = [
-        {"typeName": "BTMMate", "message": {"featureId": name, "name": f"dof_{name}"}}
+        {"id": name, "featureType": "mate", "featureData": {"name": f"dof_{name}"}}
         for name in names
     ]
     for index, (source, target, ratio) in enumerate(relations):
-        parameters = {
-            "relationType": {"value": "GEAR"},
-            "matesQuery": {
-                "queries": [{"message": {"featureId": f}} for f in (source, target)]
-            },
-            "relationRatio": {"expression": str(ratio)},
-            "reverseDirection": {"value": True},
-        }
         features.append(
             {
-                "typeName": "BTMMateRelation",
-                "message": {
-                    "featureId": f"relation{index}",
+                "id": f"relation{index}",
+                "featureType": "mateRelation",
+                "suppressed": False,
+                "featureData": {
                     "name": f"relation{index}",
-                    "parameters": [
-                        {"message": {"parameterId": key, **value}}
-                        for key, value in parameters.items()
+                    "relationType": "GEAR",
+                    "mates": [
+                        {"featureId": name, "occurrence": []}
+                        for name in (source, target)
                     ],
+                    "relationRatio": ratio,
+                    "reverseDirection": True,
                 },
             }
         )
     assembly = Assembly.__new__(Assembly)
-    assembly.features = {"features": features}
+    assembly.assembly_data = {"rootAssembly": {"features": features}}
     assembly.dofs = [DOF(0, 1, name, Joint.REVOLUTE, np.eye(4), None) for name in names]
     assembly.relations = {}
-    assembly.expression_parser = ExpressionParser()
     assembly.find_relations()
     return {
         target: [(source, pytest.approx(ratio)) for source, ratio, _ in relations]

@@ -1160,33 +1160,30 @@ class Assembly:
             del parts[-1]
         return "_".join(parts), inverted
 
-    def get_feature_by_id(self, feature_id: str):
-        """
-        Find a specific feature by its ID
-        """
-        for feature in self.features["features"]:
-            if feature["message"]["featureId"] == feature_id:
-                return feature
-
-        return None
-
     def find_relations(self):
         """
         Find supported relations and associate them with their target DOFs.
+
+        The relations are read from the assembly definition, where Onshape
+        resolved their values (in SI units) and their suppression for the
+        configuration.
         """
         dofs_by_name = {dof.name: dof for dof in self.dofs}
-        for feature in self.features["features"]:
-            if feature.get("typeName") != "BTMMateRelation":
-                continue
-            if feature["message"].get("suppressed", False):
+        features = self.assembly_data["rootAssembly"]["features"]
+        mate_names = {
+            feature["id"]: feature["featureData"].get("name", "")
+            for feature in features
+        }
+        for feature in features:
+            if feature["featureType"] != "mateRelation" or feature["suppressed"]:
                 continue
 
-            parsed = self._parse_relation_feature(feature, dofs_by_name)
+            parsed = self._parse_relation_feature(feature, mate_names, dofs_by_name)
             if parsed is None:
                 continue
 
             relation_type, source, target, multiplier = parsed
-            relation_name = feature["message"]["name"]
+            relation_name = feature["featureData"]["name"]
 
             # A joint driven by two relations can't be expressed in URDF and
             # SDF, and its source would be guessed as actuated in MuJoCo,
@@ -1278,16 +1275,12 @@ class Assembly:
             relations[:] = unique
 
     def _parse_relation_feature(
-        self, feature: dict, dofs_by_name: dict[str, DOF]
+        self, feature: dict, mate_names: dict[str, str], dofs_by_name: dict[str, DOF]
     ) -> tuple[str, str, str, float] | None:
         """Parse one Onshape relation into (type, source, target, multiplier)."""
-        message = feature["message"]
-        relation_name = message["name"]
-        parameters = {
-            parameter["message"]["parameterId"]: parameter["message"]
-            for parameter in message.get("parameters", [])
-        }
-        relation_type = parameters.get("relationType", {}).get("value")
+        parameters = feature["featureData"]
+        relation_name = parameters["name"]
+        relation_type = parameters.get("relationType")
 
         if relation_type == "SCREW":
             print(
@@ -1305,25 +1298,22 @@ class Assembly:
             )
             return None
 
-        mate_queries = parameters.get("matesQuery", {}).get("queries", [])
-        mate_names = []
+        mates = parameters.get("mates", [])
+        names = []
         # Whether each DOF is inverted (_inv suffix): its joint coordinate is
         # then the opposite of the Onshape mate value
         inverted = {}
-        if len(mate_queries) == 2:
-            for query in mate_queries:
-                dof_feature = self.get_feature_by_id(query["message"]["featureId"])
-                if dof_feature is None:
-                    mate_names = []
+        if len(mates) == 2:
+            for mate in mates:
+                # Mates of sub-assemblies (with an occurrence) are not supported
+                mate_name = mate_names.get(mate["featureId"], "")
+                if mate.get("occurrence") or not mate_name.startswith("dof_"):
+                    names = []
                     break
-                dof_name = dof_feature["message"]["name"]
-                if not dof_name.startswith("dof_"):
-                    mate_names = []
-                    break
-                name, inverted[name] = self.parse_dof_name(dof_name)
-                mate_names.append(name)
+                name, inverted[name] = self.parse_dof_name(mate_name)
+                names.append(name)
 
-        if len(mate_names) != 2:
+        if len(names) != 2:
             print(
                 warning(
                     f"WARNING: Relation {relation_name} doesn't relate two dof_ "
@@ -1333,7 +1323,7 @@ class Assembly:
             return None
 
         endpoints = self._relation_endpoints(
-            relation_name, relation_type, mate_names, dofs_by_name
+            relation_name, relation_type, names, dofs_by_name
         )
         if endpoints is None:
             return None
@@ -1416,9 +1406,9 @@ class Assembly:
                     )
                 )
                 return None
-            # Onshape stores distance per full turn; joint coordinates use
-            # meters and radians.
-            multiplier = self.read_expression(length["expression"]) / (2 * np.pi)
+            # Distance per full turn (in meters); joint coordinates use meters
+            # and radians.
+            multiplier = float(length) / (2 * np.pi)
         else:
             ratio = parameters.get("relationRatio")
             if ratio is None:
@@ -1429,9 +1419,9 @@ class Assembly:
                     )
                 )
                 return None
-            multiplier = self.read_expression(ratio["expression"])
+            multiplier = float(ratio)
 
-        reverse = parameters.get("reverseDirection", {}).get("value")
+        reverse = parameters.get("reverseDirection")
         if reverse is None:
             print(
                 warning(
