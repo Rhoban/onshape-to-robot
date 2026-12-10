@@ -51,7 +51,7 @@
       <pose relative_to="bottom">0 -0 0.102 0 -0 -0</pose>
     </frame>
     <!-- Link ring2 -->
-    <link name="ring2">
+    <link name="ring2_link">
       <inertial>
         <pose>-0.00223555 0.00387209 -0.0144385 0 0 0</pose>
         <mass>1.24789</mass>
@@ -67,7 +67,7 @@
       <pose relative_to="ring1">0 0 0 0 -0 0</pose>
       <!-- Part ring2 -->
       <visual name="ring2_visual_mesh_1">
-        <pose relative_to="ring2">0 0 -0.06 -3.14159 0 -0</pose>
+        <pose relative_to="ring2_link">0 0 -0.06 -3.14159 0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_orbita_sdf_0/assets/ring2.stl</uri>
@@ -81,7 +81,7 @@
         </material>
       </visual>
       <collision name="ring2_collision_mesh_2">
-        <pose relative_to="ring2">0 0 -0.06 -3.14159 0 -0</pose>
+        <pose relative_to="ring2_link">0 0 -0.06 -3.14159 0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_orbita_sdf_0/assets/ring2.stl</uri>
@@ -138,8 +138,8 @@
     </frame>
     <!-- Joint from ring2 to branch -->
     <joint name="ring2_br1" type="revolute">
-      <pose relative_to="ring2">-0.0350018 0.0606249 -0.099169 -0.785398 -0 0.523599</pose>
-      <parent>ring2</parent>
+      <pose relative_to="ring2_link">-0.0350018 0.0606249 -0.099169 -0.785398 -0 0.523599</pose>
+      <parent>ring2_link</parent>
       <child>branch</child>
       <axis>
         <xyz>0 0 1</xyz>
@@ -159,7 +159,7 @@
     <joint name="ring1" type="revolute">
       <pose relative_to="bottom">-0 -0 0.03 -3.14159 0 -0</pose>
       <parent>bottom</parent>
-      <child>ring2</child>
+      <child>ring2_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>
@@ -175,7 +175,7 @@
       </axis>
     </joint>
     <!-- Link ring3 -->
-    <link name="ring3">
+    <link name="ring3_link">
       <inertial>
         <pose>-0.0017605 -0.00304927 -0.0133819 0 0 0</pose>
         <mass>1.23288</mass>
@@ -191,7 +191,7 @@
       <pose relative_to="ring2">0 0 0 0 -0 0</pose>
       <!-- Part ring3 -->
       <visual name="ring3_visual_mesh_1">
-        <pose relative_to="ring3">0 0 -0.036 3.14159 0 0</pose>
+        <pose relative_to="ring3_link">0 0 -0.036 3.14159 0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_orbita_sdf_0/assets/ring3.stl</uri>
@@ -205,7 +205,7 @@
         </material>
       </visual>
       <collision name="ring3_collision_mesh_2">
-        <pose relative_to="ring3">0 0 -0.036 3.14159 0 0</pose>
+        <pose relative_to="ring3_link">0 0 -0.036 3.14159 0 0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_orbita_sdf_0/assets/ring3.stl</uri>
@@ -262,8 +262,8 @@
     </frame>
     <!-- Joint from ring3 to branch_2 -->
     <joint name="ring3_br1" type="revolute">
-      <pose relative_to="ring3">-0.0350018 -0.0606249 -0.075169 -0.785398 0 2.61799</pose>
-      <parent>ring3</parent>
+      <pose relative_to="ring3_link">-0.0350018 -0.0606249 -0.075169 -0.785398 0 2.61799</pose>
+      <parent>ring3_link</parent>
       <child>branch_2</child>
       <axis>
         <xyz>0 0 1</xyz>
@@ -283,7 +283,7 @@
     <joint name="ring2" type="revolute">
       <pose relative_to="bottom">-0 -0 0.054 -3.14159 -0 0</pose>
       <parent>bottom</parent>
-      <child>ring3</child>
+      <child>ring3_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>
@@ -299,7 +299,7 @@
       </axis>
     </joint>
     <!-- Link ring1 -->
-    <link name="ring1">
+    <link name="ring1_link">
       <inertial>
         <pose>0.00260742 0 -0.0124691 0 0 0</pose>
         <mass>1.2023</mass>
@@ -315,7 +315,7 @@
       <pose relative_to="ring3">0 0 0 0 -0 0</pose>
       <!-- Part ring1 -->
       <visual name="ring1_visual_mesh_1">
-        <pose relative_to="ring1">0 0 -0.012 3.14159 -0 -0</pose>
+        <pose relative_to="ring1_link">0 0 -0.012 3.14159 -0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_orbita_sdf_0/assets/ring1.stl</uri>
@@ -329,7 +329,7 @@
         </material>
       </visual>
       <collision name="ring1_collision_mesh_2">
-        <pose relative_to="ring1">0 0 -0.012 3.14159 -0 -0</pose>
+        <pose relative_to="ring1_link">0 0 -0.012 3.14159 -0 -0</pose>
         <geometry>
           <mesh>
             <uri>model://test_export_orbita_sdf_0/assets/ring1.stl</uri>
@@ -456,8 +456,8 @@
     </joint>
     <!-- Joint from ring1 to branch_3 -->
     <joint name="ring1_br1" type="revolute">
-      <pose relative_to="ring1">0.0700036 -0 -0.051169 -0.785398 0 -1.5708</pose>
-      <parent>ring1</parent>
+      <pose relative_to="ring1_link">0.0700036 -0 -0.051169 -0.785398 0 -1.5708</pose>
+      <parent>ring1_link</parent>
       <child>branch_3</child>
       <axis>
         <xyz>0 0 1</xyz>
@@ -477,7 +477,7 @@
     <joint name="ring3" type="revolute">
       <pose relative_to="bottom">-0 -0 0.078 -3.14159 -0 0</pose>
       <parent>bottom</parent>
-      <child>ring1</child>
+      <child>ring1_link</child>
       <axis>
         <xyz>0 0 1</xyz>
         <limit>

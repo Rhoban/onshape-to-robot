@@ -86,7 +86,7 @@
     <position class="test_export_planar_2dof_mujoco0" name="passive2" joint="passive2"/>
   </actuator>
   <equality>
-    <connect site1="closing_effector_1" site2="closing_effector_2"/>
-    <connect site1="closing_effector_1_z" site2="closing_effector_2_z"/>
+    <connect site1="closing_effector_1" site2="closing_effector_2" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <connect site1="closing_effector_1_z" site2="closing_effector_2_z" solref="0.004 1" solimp="0.99 0.999 0.001"/>
   </equality>
 </mujoco>

@@ -41,10 +41,22 @@ The other tests use the same recorded robots:
   document (relations, closures, configured limits...) and replays a captured
   Onshape relation response for Gear, Rack and Pinion, and Linear. Screw
   relations are intentionally unsupported.
+- `tests/test_gazebo.py` loads and simulates the SDF export of every case in
+  Gazebo Sim, without any error (and with Bullet Featherstone for the models
+  with mimic joints, which the default engine doesn't support), and checks
+  that gear relations move the joints in Gazebo.
 
 Some tests need an external tool and are skipped when it is not installed:
 MuJoCo (`pip install mujoco`), CoACD (`pip install coacd trimesh`), OpenSCAD
-and Gazebo (`gz`, installed in a separate job of the GitHub workflow).
+and Gazebo (`gz`, installed in a separate job of the GitHub workflow). To run
+the Gazebo tests locally without installing Gazebo system-wide, it can be
+installed from conda-forge in a separate environment:
+
+```bash
+micromamba create -p /tmp/gz_env -c conda-forge gz-sim8 python=3.12
+PATH=/tmp/gz_env/bin:$PATH O2R_GZ_PYTHON=/tmp/gz_env/bin/python \
+    pytest tests/test_gazebo.py
+```
 `tests/helpers.py` contains the helpers shared by the tests.
 
 ## How it works

@@ -128,7 +128,7 @@
     <position class="test_export_features_mechanism2" name="gear_b1" joint="gear_b1"/>
   </actuator>
   <equality>
-    <joint joint1="gear_a2" joint2="gear_a1" polycoef="0 -2.0 0 0 0"/>
-    <joint joint1="gear_b2" joint2="gear_b1" polycoef="0 3.0 0 0 0"/>
+    <joint joint1="gear_a2" joint2="gear_a1" polycoef="0 -2.0 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="gear_b2" joint2="gear_b1" polycoef="0 3.0 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
   </equality>
 </mujoco>

@@ -76,7 +76,10 @@ jobs:
           required-gazebo-distributions: harmonic
       - name: Install
         run: pip install -e . pytest
-      - name: Run the Gazebo test
+      - name: Run the Gazebo tests
         env:
           O2R_REQUIRE_GAZEBO: "1"
-        run: pytest tests/test_regressions.py -k gazebo -v
+          # Python with the Gazebo bindings (python3-gz-sim8, installed by
+          # setup-gazebo), to drive joints
+          O2R_GZ_PYTHON: /usr/bin/python3
+        run: pytest tests/test_gazebo.py -v
