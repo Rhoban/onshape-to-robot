@@ -151,6 +151,65 @@ def test_rack_and_pinion_and_linear_relations(tmp_path, capsys):
     load_mujoco(mujoco_path)
 
 
+def mujoco_equalities(path: Path) -> list:
+    """(joint1, joint2, multiplier) for each joint equality of a MuJoCo model"""
+    return [
+        (
+            joint.get("joint1"),
+            joint.get("joint2"),
+            float(joint.get("polycoef").split()[1]),
+        )
+        for joint in ET.parse(path).getroot().iter("joint")
+        if joint.get("joint1")
+    ]
+
+
+def recorded_joint_values(case: str) -> dict:
+    """
+    Joint coordinates of the pose recorded in Onshape: the mate values, with
+    the opposite sign for inverted DOFs
+    """
+    from onshape_replay import Cassette
+    from onshape_to_robot.assembly import Assembly
+
+    entries = Cassette(case).entries
+    answer = next(entry for key, entry in entries.items() if "/matevalues" in key)
+    values = {}
+    for mate in answer["json"]["mateValues"]:
+        name, inverted = Assembly.parse_dof_name(mate["mateName"])
+        value = mate.get("rotationZ", mate.get("translationZ"))
+        values[name] = -value if inverted else value
+    return values
+
+
+def test_relations_match_the_onshape_pose(tmp_path):
+    """
+    The pose solved by Onshape (where no joint is at zero) satisfies every
+    exported relation, which checks their multipliers and their signs
+    """
+    values = recorded_joint_values("relations")
+    equalities = mujoco_equalities(export(tmp_path, "relations", "mujoco"))
+    assert len(equalities) == 3
+    for target, source, multiplier in equalities:
+        assert values[source] != 0
+        assert values[target] == pytest.approx(multiplier * values[source], abs=1e-9)
+
+
+def test_relations_inverted_dof_and_suppressed_relation(tmp_path):
+    """
+    In "Robot - variants", dof_upper_rack_inv is inverted: the linear relation
+    (rack = 0.5 x upper rack in Onshape) gets the opposite sign. The suppressed
+    relation "Gear ratio 3" is ignored.
+    """
+    path = export(tmp_path, "relations-variants", "mujoco")
+    assert sorted(mujoco_equalities(path)) == [
+        ("rack", "pinion", pytest.approx(-0.15957296 / (2 * np.pi))),
+        ("rack", "upper_rack", pytest.approx(-0.5)),
+        ("secondary", "pinion", pytest.approx(-2.0)),
+    ]
+    load_mujoco(path)
+
+
 def test_fixed_joint_and_merged_bodies(tmp_path):
     """
     dof_fixed_block is a fixed joint, while the parts attached with fix_spacer

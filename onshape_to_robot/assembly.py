@@ -734,14 +734,8 @@ class Assembly:
         # We first search for DOFs
         for data, occurrence_A, occurrence_B in self.feature_mating_two_occurrences():
             if data["name"].startswith("dof_"):
-                # Process the DOF name, removing dof prefix and inv suffix
-                parts = data["name"].split("_")
-                del parts[0]
-                data["inverted"] = False
-                if parts[-1] == "inv" or parts[-1] == "inverted":
-                    data["inverted"] = True
-                    del parts[-1]
-                name = "_".join(parts)
+                name, data["inverted"] = self.parse_dof_name(data["name"])
+                parts = name.split("_")
 
                 if name == "":
                     raise Exception(
@@ -1154,6 +1148,18 @@ class Assembly:
 
         return groups
 
+    @staticmethod
+    def parse_dof_name(mate_name: str) -> tuple[str, bool]:
+        """
+        Name of the DOF of a dof_ mate, without its dof_ prefix and its
+        _inv / _inverted suffix, and whether it is inverted
+        """
+        parts = mate_name.split("_")[1:]
+        inverted = len(parts) > 0 and parts[-1] in ("inv", "inverted")
+        if inverted:
+            del parts[-1]
+        return "_".join(parts), inverted
+
     def get_feature_by_id(self, feature_id: str):
         """
         Find a specific feature by its ID
@@ -1171,6 +1177,8 @@ class Assembly:
         dofs_by_name = {dof.name: dof for dof in self.dofs}
         for feature in self.features["features"]:
             if feature.get("typeName") != "BTMMateRelation":
+                continue
+            if feature["message"].get("suppressed", False):
                 continue
 
             parsed = self._parse_relation_feature(feature, dofs_by_name)
@@ -1219,6 +1227,9 @@ class Assembly:
 
         mate_queries = parameters.get("matesQuery", {}).get("queries", [])
         mate_names = []
+        # Whether each DOF is inverted (_inv suffix): its joint coordinate is
+        # then the opposite of the Onshape mate value
+        inverted = {}
         if len(mate_queries) == 2:
             for query in mate_queries:
                 dof_feature = self.get_feature_by_id(
@@ -1231,13 +1242,14 @@ class Assembly:
                 if not dof_name.startswith("dof_"):
                     mate_names = []
                     break
-                mate_names.append(dof_name[4:])
+                name, inverted[name] = self.parse_dof_name(dof_name)
+                mate_names.append(name)
 
         if len(mate_names) != 2:
             print(
                 warning(
-                    f"WARNING: Relation {relation_name} is missing required "
-                    "mate or parameter data; ignoring it"
+                    f"WARNING: Relation {relation_name} doesn't relate two dof_ "
+                    "mates; ignoring it"
                 )
             )
             return None
@@ -1254,6 +1266,8 @@ class Assembly:
         )
         if multiplier is None:
             return None
+        if inverted[source] != inverted[target]:
+            multiplier = -multiplier
 
         return relation_type, source, target, multiplier
 
