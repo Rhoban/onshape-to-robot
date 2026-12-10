@@ -120,11 +120,11 @@
     <position class="test_export_relations_subassem2" name="robot_pinion_2" joint="robot_pinion_2"/>
   </actuator>
   <equality>
-    <joint joint1="robot_rack_1" joint2="robot_pinion_1" polycoef="0 -0.025396825368 0 0 0"/>
-    <joint joint1="robot_secondary_1" joint2="robot_pinion_1" polycoef="0 -2.0 0 0 0"/>
-    <joint joint1="robot_upper_rack_1" joint2="robot_pinion_1" polycoef="0 -0.050793650736 0 0 0"/>
-    <joint joint1="robot_rack_2" joint2="robot_pinion_2" polycoef="0 -0.025396825368 0 0 0"/>
-    <joint joint1="robot_secondary_2" joint2="robot_pinion_2" polycoef="0 -2.0 0 0 0"/>
-    <joint joint1="robot_upper_rack_2" joint2="robot_pinion_2" polycoef="0 -0.050793650736 0 0 0"/>
+    <joint joint1="robot_rack_1" joint2="robot_pinion_1" polycoef="0 -0.025396825368 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="robot_secondary_1" joint2="robot_pinion_1" polycoef="0 -2.0 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="robot_upper_rack_1" joint2="robot_pinion_1" polycoef="0 -0.050793650736 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="robot_rack_2" joint2="robot_pinion_2" polycoef="0 -0.025396825368 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="robot_secondary_2" joint2="robot_pinion_2" polycoef="0 -2.0 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="robot_upper_rack_2" joint2="robot_pinion_2" polycoef="0 -0.050793650736 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
   </equality>
 </mujoco>
