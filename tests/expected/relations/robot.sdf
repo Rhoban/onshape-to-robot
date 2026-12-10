@@ -274,8 +274,8 @@
           <lower>-0.149746677309</lower>
           <upper>0.002653322691</upper>
         </limit>
-        <mimic joint="rack">
-          <multiplier>2.0</multiplier>
+        <mimic joint="pinion">
+          <multiplier>-0.050793650736</multiplier>
         </mimic>
         <dynamics>
           <friction>0.0</friction>

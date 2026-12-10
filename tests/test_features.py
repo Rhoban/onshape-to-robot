@@ -120,12 +120,13 @@ def test_rack_and_pinion_and_linear_relations(tmp_path, capsys):
     in per turn) and the secondary gear (gear relation, ratio 2), the rack
     drives the upper rack (linear relation 1 : 0.5, selected from the upper
     rack to the rack in Onshape, which is reversed so that the rack is only
-    driven by the pinion)
+    driven by the pinion). The upper rack then directly follows the pinion,
+    since many tools don't support a mimic joint mimicking another one
     """
     expected = {
         "rack": ("pinion", RACK_PER_PINION),
         "secondary": ("pinion", -2.0),
-        "upper_rack": ("rack", 2.0),
+        "upper_rack": ("pinion", 2.0 * RACK_PER_PINION),
     }
 
     urdf = urdf_joints(export(tmp_path / "urdf", "relations", "urdf"))
@@ -234,9 +235,78 @@ def test_relations_inverted_dof_and_suppressed_relation(tmp_path):
     assert sorted(mujoco_equalities(path)) == [
         ("rack", "pinion", pytest.approx(RACK_PER_PINION)),
         ("secondary", "pinion", pytest.approx(-2.0)),
-        ("upper_rack", "rack", pytest.approx(-2.0)),
+        ("upper_rack", "pinion", pytest.approx(-2.0 * RACK_PER_PINION)),
     ]
     load_mujoco(path)
+
+
+def find_relations(*relations: tuple[str, str, float]) -> dict:
+    """
+    Relations found from gear relations (source, target, ratio) between
+    revolute DOFs, in this order
+    """
+    from onshape_to_robot.assembly import DOF, Assembly
+    from onshape_to_robot.expression import ExpressionParser
+    from onshape_to_robot.robot import Joint
+
+    names = sorted({name for relation in relations for name in relation[:2]})
+    features = [
+        {"typeName": "BTMMate", "message": {"featureId": name, "name": f"dof_{name}"}}
+        for name in names
+    ]
+    for index, (source, target, ratio) in enumerate(relations):
+        parameters = {
+            "relationType": {"value": "GEAR"},
+            "matesQuery": {
+                "queries": [{"message": {"featureId": f}} for f in (source, target)]
+            },
+            "relationRatio": {"expression": str(ratio)},
+            "reverseDirection": {"value": True},
+        }
+        features.append(
+            {
+                "typeName": "BTMMateRelation",
+                "message": {
+                    "featureId": f"relation{index}",
+                    "name": f"relation{index}",
+                    "parameters": [
+                        {"message": {"parameterId": key, **value}}
+                        for key, value in parameters.items()
+                    ],
+                },
+            }
+        )
+    assembly = Assembly.__new__(Assembly)
+    assembly.features = {"features": features}
+    assembly.dofs = [DOF(0, 1, name, Joint.REVOLUTE, np.eye(4), None) for name in names]
+    assembly.relations = {}
+    assembly.expression_parser = ExpressionParser()
+    assembly.find_relations()
+    return {
+        target: [(source, pytest.approx(ratio)) for source, ratio, _ in relations]
+        for target, relations in assembly.relations.items()
+    }
+
+
+def test_relations_chain_is_flattened():
+    """c follows b, which follows a: c directly follows a"""
+    assert find_relations(("a", "b", 2), ("b", "c", 3)) == {
+        "b": [("a", 2)],
+        "c": [("a", 6)],
+    }
+
+
+def test_relations_loop_is_not_created():
+    """
+    A third relation closing a loop is not reversed into a cycle where every
+    joint mimics another one (it is redundant, and merged), a relation
+    making two joints drive each other is ignored, and so is a relation from
+    a joint to itself
+    """
+    expected = {"b": [("a", 2)], "c": [("a", 6)]}
+    assert find_relations(("a", "b", 2), ("b", "c", 3), ("a", "c", 6)) == expected
+    assert find_relations(("a", "b", 2), ("b", "a", 0.5)) == {"b": [("a", 2)]}
+    assert find_relations(("a", "a", 2)) == {}
 
 
 def test_fixed_joint_and_merged_bodies(tmp_path):

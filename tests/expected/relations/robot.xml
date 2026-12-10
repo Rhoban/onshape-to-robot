@@ -77,6 +77,6 @@
   <equality>
     <joint joint1="rack" joint2="pinion" polycoef="0 -0.025396825368 0 0 0"/>
     <joint joint1="secondary" joint2="pinion" polycoef="0 -2.0 0 0 0"/>
-    <joint joint1="upper_rack" joint2="rack" polycoef="0 2.0 0 0 0"/>
+    <joint joint1="upper_rack" joint2="pinion" polycoef="0 -0.050793650736 0 0 0"/>
   </equality>
 </mujoco>

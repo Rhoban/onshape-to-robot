@@ -1193,11 +1193,24 @@ class Assembly:
             # fighting the other relation. The relation is then reversed when
             # its source is not driven yet (e.g. a rack driven by a pinion,
             # and driving another rack)
+            if self.driven_by(source, target):
+                # e.g. a relation from a joint to itself, or a third gear
+                # relation closing a loop with two others
+                print(
+                    warning(
+                        f"WARNING: Relation {relation_name} would make {source} and "
+                        f"{target} drive each other (redundant with other "
+                        "relations?); ignoring it"
+                    )
+                )
+                continue
+
             reversed_str = ""
             if (
                 target in self.relations
                 and source not in self.relations
                 and multiplier != 0
+                and not self.driven_by(target, source)
             ):
                 source, target, multiplier = target, source, 1 / multiplier
                 reversed_str = " (reversed, since the other joint is already driven)"
@@ -1212,6 +1225,57 @@ class Assembly:
             self.relations.setdefault(target, []).append(
                 (source, multiplier, relation_type)
             )
+
+        self.flatten_relations()
+
+    def driven_by(self, joint: str, other: str) -> bool:
+        """
+        Whether joint is other, or is driven by other through the relations
+        found so far
+        """
+        exploring, visited = [joint], set()
+        while exploring:
+            current = exploring.pop()
+            if current == other:
+                return True
+            if current not in visited:
+                visited.add(current)
+                exploring += [
+                    source for source, _, _ in self.relations.get(current, [])
+                ]
+        return False
+
+    def flatten_relations(self):
+        """
+        Relations whose source is itself driven by a single relation refer to
+        the source of that relation instead (e.g. a rack driven by a pinion,
+        driving another rack: both racks then follow the pinion). Many tools
+        (MoveIt, yourdfpy...) don't support a mimic joint mimicking another
+        mimic joint. Identical relations are then merged.
+        """
+        for target, relations in self.relations.items():
+            for index, (source, multiplier, relation_type) in enumerate(relations):
+                visited = {target}
+                while (
+                    source not in visited
+                    and len(self.relations.get(source, [])) == 1
+                    and self.relations[source][0][0] not in visited
+                ):
+                    visited.add(source)
+                    source, source_multiplier, _ = self.relations[source][0]
+                    multiplier *= source_multiplier
+                relations[index] = (source, multiplier, relation_type)
+
+            # Redundant relations (e.g. three gears related two by two) then
+            # give the same relation several times
+            unique = []
+            for relation in relations:
+                if not any(
+                    relation[0] == other[0] and np.isclose(relation[1], other[1])
+                    for other in unique
+                ):
+                    unique.append(relation)
+            relations[:] = unique
 
     def _parse_relation_feature(
         self, feature: dict, dofs_by_name: dict[str, DOF]

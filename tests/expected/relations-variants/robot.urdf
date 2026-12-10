@@ -155,6 +155,6 @@
     <child link="rack_2"/>
     <axis xyz="0 0 1"/>
     <limit effort="10" velocity="10" lower="-0" upper="0.1524"/>
-    <mimic joint="rack" multiplier="-2.0"/>
+    <mimic joint="pinion" multiplier="0.050793650736"/>
   </joint>
 </robot>
