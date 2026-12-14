@@ -150,6 +150,30 @@ def test_joint_properties_mujoco(tmp_path):
     load_mujoco(path)
 
 
+def test_joint_properties_mujoco_friction_constraint(tmp_path):
+    """
+    solreffriction and solimpfriction set how rigidly MuJoCo enforces the dry
+    friction (frictionloss) of a joint
+    """
+    properties = {
+        "leg3_a": {
+            "frictionloss": 0.2,
+            "solreffriction": "0.004 1",
+            "solimpfriction": "0.99 0.999 0.001",
+        }
+    }
+    path = export(tmp_path, "quadruped", "mujoco", joint_properties=properties)
+    joint = re.search(r'<joint [^>]*name="leg3_a"[^>]*>', path.read_text()).group(0)
+    assert 'solreffriction="0.004 1"' in joint
+    assert 'solimpfriction="0.99 0.999 0.001"' in joint
+
+    model = load_mujoco(path)
+    if model is not None:
+        dof = model.jnt_dofadr[model.joint("leg3_a").id]
+        assert model.dof_solref[dof] == pytest.approx([0.004, 1])
+        assert model.dof_solimp[dof][:3] == pytest.approx([0.99, 0.999, 0.001])
+
+
 def test_ball_to_euler(tmp_path):
     from onshape_to_robot.exporter_urdf import ExporterURDF
     from onshape_to_robot.processor_ball_to_euler import ProcessorBallToEuler
