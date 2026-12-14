@@ -256,9 +256,9 @@ def test_mass_properties_of_a_part_missing_from_its_part_studio(tmp_path):
         Client, "part_studio_mass_properties", lambda self, *a, **k: {"bodies": {}}
     ):
         run_cli("spm", tmp_path / "fallback" / "spm", {"output_format": "urdf"})
-    assert (tmp_path / "fallback" / "spm" / "robot.urdf").read_text() == (
-        expected / "robot.urdf"
-    ).read_text()
+    assert (tmp_path / "fallback" / "spm" / "robot.urdf").read_text(
+        encoding="utf-8"
+    ) == (expected / "robot.urdf").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------------- config
