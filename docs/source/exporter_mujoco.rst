@@ -125,6 +125,7 @@ Possible values are:
     * ``damping``
     * ``armature``
     * ``stiffness``
+    * ``solreffriction`` and ``solimpfriction``: how rigidly MuJoCo enforces the dry friction (``frictionloss``) of the joint, e.g. ``"0.004 1"`` and ``"0.99 0.999 0.001"`` so that a joint holding a static load with its friction doesn't creep (values with several numbers can also be given as a list)
 
 * The following are reflected as actuator (``<position ...>`` or other) attributes:
 
