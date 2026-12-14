@@ -1,3 +1,4 @@
+from __future__ import annotations
 import numpy as np
 import os
 import hashlib
@@ -8,7 +9,103 @@ from .message import warning, info, success, error, dim, bright
 from .assembly import Assembly
 from .config import Config
 from .robot import Part, Joint, Link, Robot, Relation, Closure
-from .csg import process as csg_process
+
+
+def get_joint_properties(config: Config, joint_name: str) -> dict:
+    """
+    Properties of a joint, from the joint_properties entry of the configuration
+    """
+    properties = dict(config.joint_properties.get("default", {}))
+    for pattern in config.joint_properties:
+        if fnmatch.fnmatch(joint_name, pattern):
+            properties = {**properties, **config.joint_properties[pattern]}
+
+    return properties
+
+
+def merge_geom_properties(current: dict | list, new: dict | list) -> dict | list:
+    """
+    Merges the geom_properties of a matching pattern into the current ones.
+    Properties are either a dict, or a list of dicts (one geometry per entry,
+    MuJoCo only). A dict is merged into the current properties (into each
+    entry of a list), and a list replaces them, its entries being merged into
+    the current dict properties (e.g. coming from a "*" pattern).
+    """
+    for properties in new if isinstance(new, list) else [new]:
+        if not isinstance(properties, dict):
+            raise Exception(
+                f"geom_properties: expected a dict or a list of dicts, got {properties!r}"
+            )
+
+    if isinstance(new, list):
+        if isinstance(current, list):
+            return [dict(entry) for entry in new]
+        return [{**current, **entry} for entry in new]
+    elif isinstance(current, list):
+        return [{**entry, **new} for entry in current]
+    else:
+        return {**current, **new}
+
+
+def copy_geom_properties(properties: dict | list) -> dict | list:
+    if isinstance(properties, list):
+        return [dict(entry) for entry in properties]
+    return dict(properties)
+
+
+def get_geom_properties(config: Config, part_name: str) -> tuple:
+    """
+    (visual, collision) properties of the meshes of a part, from the
+    geom_properties entry of the configuration
+    """
+    visual_properties = {}
+    collision_properties = {}
+
+    for pattern in config.geom_properties:
+        if fnmatch.fnmatch(part_name, pattern):
+            pattern_props = config.geom_properties[pattern]
+
+            # Check for nested visual/collision structure
+            if isinstance(pattern_props, dict) and (
+                "visual" in pattern_props or "collision" in pattern_props
+            ):
+                visual_properties = merge_geom_properties(
+                    visual_properties, pattern_props.get("visual", {})
+                )
+                collision_properties = merge_geom_properties(
+                    collision_properties, pattern_props.get("collision", {})
+                )
+            else:
+                # Apply to both if not nested
+                visual_properties = merge_geom_properties(
+                    visual_properties, pattern_props
+                )
+                collision_properties = merge_geom_properties(
+                    collision_properties, pattern_props
+                )
+
+    return visual_properties, collision_properties
+
+
+def apply_properties(robot: Robot, config: Config):
+    """
+    (Re-)apply the robot_name, joint_properties and geom_properties of the
+    configuration to a robot, e.g. loaded from a robot.pkl produced with
+    another configuration (--convert)
+    """
+    robot.name = config.robot_name
+
+    for joint in robot.joints:
+        joint.properties = get_joint_properties(config, joint.name)
+
+    for link in robot.links:
+        for part in link.parts:
+            visual_properties, collision_properties = get_geom_properties(
+                config, part.name
+            )
+            for mesh in part.meshes:
+                mesh.visual_properties = copy_geom_properties(visual_properties)
+                mesh.collision_properties = copy_geom_properties(collision_properties)
 
 
 class RobotBuilder:
@@ -20,7 +117,8 @@ class RobotBuilder:
         for closure_type, frame1, frame2 in self.assembly.closures:
             self.robot.closures.append(Closure(closure_type, frame1, frame2))
 
-        self.unique_names = {}
+        self.unique_names: dict[str, dict[str, int]] = {}
+        self.used_names: dict[str, set[str]] = {}
         self.stl_filenames: dict = {}
 
         for node in self.assembly.root_nodes:
@@ -115,22 +213,29 @@ class RobotBuilder:
     def unique_name(self, part: dict, type: str):
         """
         Get unique part name (plate, plate_2, plate_3, ...)
-        In the case where multiple parts have the same name in Onshape, they will result in different names in the URDF
+        In the case where multiple parts have the same name in Onshape, they will result in different names in the URDF.
+
+        A generated name is never one already given (e.g. a "leg" duplicate
+        suffixed into "leg_2" while another body is already named "leg_2"),
+        nor a frame name or, for links, a name set with a link_ connector.
         """
+        base = self.part_name(part, include_configuration=True)
+        counters = self.unique_names.setdefault(type, {})
+        used = self.used_names.setdefault(type, set())
+        reserved = {frame.name for frame in self.assembly.frames}
+        if type == "link":
+            reserved |= set(self.assembly.link_names.values())
+
         while True:
-            name = self.part_name(part, include_configuration=True)
-
-            if type not in self.unique_names:
-                self.unique_names[type] = {}
-
-            if name in self.unique_names[type]:
-                self.unique_names[type][name] += 1
-                name = f"{name}_{self.unique_names[type][name]}"
+            if base in counters:
+                counters[base] += 1
+                name = f"{base}_{counters[base]}"
             else:
-                self.unique_names[type][name] = 1
-                name = name
+                counters[base] = 1
+                name = base
 
-            if name not in [frame.name for frame in self.assembly.frames]:
+            if name not in used and name not in reserved:
+                used.add(name)
                 return name
 
     def instance_request_params(self, instance: dict) -> dict:
@@ -208,18 +313,25 @@ class RobotBuilder:
 
         return self.config.asset_path(filename)
 
-    def get_color(self, instance: dict) -> np.ndarray:
+    def get_metadata(self, instance: dict) -> dict:
         """
-        Retrieve the color of a part
+        Retrieve the metadata of a part
+        """
+        params = self.instance_request_params(instance)
+        return self.assembly.client.part_get_metadata(
+            **params,
+            partid=instance["partId"],
+        )
+
+    def get_color(self, instance: dict, metadata: dict | None = None) -> np.ndarray:
+        """
+        Retrieve the color of a part (from its metadata)
         """
         if self.config.color is not None:
             color = np.array(self.config.color)
         else:
-            params = self.instance_request_params(instance)
-            metadata = self.assembly.client.part_get_metadata(
-                **params,
-                partid=instance["partId"],
-            )
+            if metadata is None:
+                metadata = self.get_metadata(instance)
 
             color = np.array([0.5, 0.5, 0.5, 1.0])
 
@@ -255,23 +367,36 @@ class RobotBuilder:
                     linked_document_id=self.config.document_id,
                 )
             else:
+                # One request per part studio (and configuration), for all its
+                # parts: the requests to the Onshape API are limited
                 params = self.instance_request_params(instance)
-                mass_properties = self.assembly.client.part_mass_properties(
-                    **params,
-                    partid=instance["partId"],
+                mass_properties = self.assembly.client.part_studio_mass_properties(
+                    **params
                 )
+                if instance["partId"] not in mass_properties.get("bodies", {}):
+                    # Not in the answer for the part studio (e.g. a surface):
+                    # asking for the part itself
+                    mass_properties = self.assembly.client.part_mass_properties(
+                        **params,
+                        partid=instance["partId"],
+                    )
 
-            if instance["partId"] not in mass_properties["bodies"]:
+            body = mass_properties["bodies"].get(instance["partId"])
+
+            # Surfaces (sheet bodies) have no volume and thus no dynamics. Onshape
+            # reports them with "hasMass": false (and may omit them from "bodies"
+            # entirely), so relying on presence in "bodies" alone misses them.
+            if body is None or not body.get("hasMass", True):
                 print(
                     warning(
                         f"WARNING: part {instance['name']} has no dynamics (maybe it is a surface)"
                     )
                 )
-                return
-            mass_properties = mass_properties["bodies"][instance["partId"]]
-            mass = mass_properties["mass"][0]
-            com = mass_properties["centroid"]
-            inertia = mass_properties["inertia"]
+                return 0.0, np.zeros(3), np.zeros((3, 3))
+
+            mass = body["mass"][0]
+            com = body["centroid"]
+            inertia = body["inertia"]
 
             if abs(mass) < 1e-9:
                 print(
@@ -288,7 +413,7 @@ class RobotBuilder:
         """
         instance = occurrence["instance"]
 
-        if instance["suppressed"]:
+        if instance.get("suppressed", False):
             return
 
         if instance["partId"] == "":
@@ -321,8 +446,11 @@ class RobotBuilder:
         else:
             stl_file = self.get_stl(instance)
 
-        # Obtain metadatas about part to retrieve color
-        color = self.get_color(instance)
+        # Obtain metadatas about part to retrieve color (unless the color is set in
+        # the configuration) and whether it is a surface
+        metadata = None if self.config.color is not None else self.get_metadata(instance)
+        color = self.get_color(instance, metadata)
+        is_surface = metadata is not None and metadata.get("partType") == "sheet"
 
         # Obtain the instance dynamics
         mass, com, inertia = self.get_dynamics(instance)
@@ -342,6 +470,12 @@ class RobotBuilder:
             mesh.visual = False
         if self.part_is_ignored(part_name, "collision"):
             mesh.collision = False
+        if is_surface:
+            # A surface has no volume: it can't be used for collisions (e.g.
+            # MuJoCo can't compute its convex hull)
+            print(warning(f"WARNING: part {part_name} is a surface, it is exported without collision"))
+            mesh.surface = True
+            mesh.collision = False
         if mesh.visual or mesh.collision:
             meshes.append(mesh)
 
@@ -349,35 +483,12 @@ class RobotBuilder:
         unique_part_name = self.unique_name(instance, "part")
 
         # Apply geom_properties based on unique part name pattern matching
+        visual_properties, collision_properties = get_geom_properties(
+            self.config, unique_part_name
+        )
         for mesh in meshes:
-            visual_properties = {}
-            collision_properties = {}
-
-            for pattern_name in self.config.geom_properties:
-                if fnmatch.fnmatch(unique_part_name, pattern_name):
-                    pattern_props = self.config.geom_properties[pattern_name]
-
-                    # Check for nested visual/collision structure
-                    has_nested = (
-                        "visual" in pattern_props or "collision" in pattern_props
-                    )
-
-                    if has_nested:
-                        visual_properties = {
-                            **visual_properties,
-                            **pattern_props.get("visual", {}),
-                        }
-                        collision_properties = {
-                            **collision_properties,
-                            **pattern_props.get("collision", {}),
-                        }
-                    else:
-                        # Apply to both if not nested
-                        visual_properties = {**visual_properties, **pattern_props}
-                        collision_properties = {**collision_properties, **pattern_props}
-
-            mesh.visual_properties = visual_properties
-            mesh.collision_properties = collision_properties
+            mesh.visual_properties = copy_geom_properties(visual_properties)
+            mesh.collision_properties = copy_geom_properties(collision_properties)
 
         part = Part(
             unique_part_name,
@@ -398,14 +509,16 @@ class RobotBuilder:
 
         if body_id in self.assembly.link_names:
             link_name = self.assembly.link_names[body_id]
-        else:
+        elif instance is not None:
             link_name = self.unique_name(instance, "link")
+        else:
+            link_name = f"body_{body_id}"
 
         # Adding all the parts in the current link
         link = Link(link_name)
         self.robot.links.append(link)
         for occurrence in self.assembly.body_occurrences(body_id):
-            if occurrence["instance"]["type"] == "Part":
+            if occurrence.get("instance", {}).get("type") == "Part":
                 self.add_part(occurrence)
             if occurrence["fixed"]:
                 link.fixed = True
@@ -420,27 +533,23 @@ class RobotBuilder:
             child_body = dof.other_body(body_id)
             T_world_axis = dof.T_world_mate.copy()
 
-            properties = self.config.joint_properties.get("default", {})
-            for joint_name in self.config.joint_properties:
-                if fnmatch.fnmatch(dof.name, joint_name):
-                    properties = {
-                        **properties,
-                        **self.config.joint_properties[joint_name],
-                    }
-
             joint = Joint(
                 dof.name,
                 dof.joint_type,
                 link,
                 None,
                 T_world_axis,
-                properties,
+                get_joint_properties(self.config, dof.name),
                 dof.limits,
                 dof.axis,
             )
             if dof.name in self.assembly.relations:
-                source, ratio = self.assembly.relations[dof.name]
-                joint.relation = Relation(source, ratio)
+                joint.relations = [
+                    Relation(source, ratio, relation_type)
+                    for source, ratio, relation_type in self.assembly.relations[
+                        dof.name
+                    ]
+                ]
 
             # The joint is added before the recursive call, ensuring items in robot.joints has the
             # same order as recursive calls on the tree

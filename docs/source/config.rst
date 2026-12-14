@@ -54,6 +54,11 @@ Here is an example of complete ``config.json`` file, with details below:
         // Ignore limits (default: false)
         "ignore_limits": true,
 
+        // Rename joints at export time (default: {})
+        "rename_dofs": {
+            "leg_1_knee": "front_left_knee"
+        },
+
         // Parts to ignore (default: {})
         "ignore": {
             // Ignore visual for visual
@@ -170,7 +175,7 @@ The element ID can be found in URL, after the ``/e/`` part when selecting a spec
 ``configuration`` *(default: "default")*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-This is the robot configuration string that will be passed to Onshape. Lists, booleans and quantities are allowed. For example:
+This is the robot configuration string that will be passed to Onshape. Lists, booleans and quantities are allowed, written with the names displayed in Onshape (parameter names and list values), which are translated to their internal ids. For example:
 
 .. image:: _static/img/configuration.png
     :width: 300px
@@ -233,6 +238,31 @@ You can prefix the part name with ``!`` to exclude it from the rule. For example
 .. note::
 
     The dynamics of the part will not be ignored, but the visual and collision aspect will.
+
+.. _rename-dofs:
+
+``rename_dofs`` *(default: {})*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Renames joints at export time. Each key is matched against the whole name of a DOF (as it would be exported
+otherwise) and the value is the new name. The first matching key applies.
+
+Keys are regular expressions, so a plain name renames exactly that DOF, and groups can be reused in the new
+name with ``\1``, ``\2``, ... (written ``"\\1"`` in ``config.json``, where backslashes are escaped):
+
+.. code-block:: javascript
+
+    "rename_dofs": {
+        // Rename one DOF
+        "leg_1_knee": "front_left_knee",
+        // Shorten the names coming from nested sub-assemblies
+        "left_leg_left_shin_(.*)": "left_\\1"
+    }
+
+Renaming happens after duplicated names have been numbered (see :ref:`dof-names`), so the numbered names
+(``leg_knee_1``, ``leg_knee_2``, ...) can be used as keys. Other entries using joint names, like
+``joint_properties``, see the renamed joints. A warning is printed for keys that match no DOF, and an error is
+raised if two DOFs still end up with the same name.
 
 .. _draw-frames:
 

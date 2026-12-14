@@ -28,8 +28,9 @@ Specifying degrees of freedom
 
 To create a degree of freedom, you should use the ``dof_`` prefix when placing a mate connector.
 
-* If the mate connector is **cylindrical** or **revolute**, a ``revolute`` joint will be issued 
+* If the mate connector is **cylindrical** or **revolute**, a ``revolute`` joint will be issued (or a ``continuous`` joint, which has no limits, if its name contains the word ``wheel`` or ``continuous``, e.g. ``dof_left_wheel``)
 * If the mate connector is a **slider**, a ``prismatic`` joint will be issued
+* If the mate connector is a **ball**, a ``ball`` joint will be issued (not supported by URDF, see :doc:`ball_to_euler <processor_ball_to_euler>`)
 * If the mate connector is **fastened**, a ``fixed`` joint will be issued
 
 .. note::
@@ -42,6 +43,47 @@ Inverting axis orientation
 You sometime might want your robot joint to rotate in the opposite direction than the one in the Onshape assembly.
 
 To that end, use the ``inv`` suffix in the mate connector name. For instance, ``dof_head_pitch_inv`` will result in a joint named ``head_pitch`` having the axis inverted with the one from the Onshape assembly.
+
+Degrees of freedom in sub-assemblies
+------------------------------------
+
+``dof_`` mates can also be placed inside sub-assemblies, at any depth. Such a sub-assembly is split into
+one link per instance it contains, and its mates and mate connectors are processed like the top-level ones.
+Sub-assemblies that contain no ``dof_`` mate are still exported as a single rigid link.
+
+To keep an articulated sub-assembly rigid in a given robot, **lock** its instance in Onshape (padlock icon
+in the instance list): a locked instance is exported as a single rigid link and its ``dof_`` mates are
+ignored, as well as those of the sub-assemblies it contains.
+
+.. note::
+
+    Before this feature, ``dof_`` mates inside sub-assemblies were ignored and every sub-assembly was
+    exported as a single rigid link. If your assembly has ``dof_`` mates in sub-assemblies (for example a
+    gripper that you also export on its own), they now become joints: lock those instances to get the
+    previous result.
+
+Names coming from a sub-assembly are prefixed with the names of the instances leading to it. For instance,
+``dof_elbow`` in a sub-assembly instance named ``Right arm <1>`` results in a joint named ``right_arm_elbow``.
+The ``<1>`` suffix is dropped.
+
+.. _dof-names:
+
+Duplicated and custom joint names
+---------------------------------
+
+Several DOFs can end up with the same name, for example when the same articulated sub-assembly is
+instantiated several times (Onshape names its instances ``Arm <1>``, ``Arm <2>``, ... and doesn't let you
+rename them). In that case, all of them are numbered with the ``<n>`` of the instance they come from:
+``dof_elbow`` in ``Arm <1>`` and ``Arm <2>`` gives ``arm_elbow_1`` and ``arm_elbow_2``. When the instance
+numbers don't tell them apart (for example two DOFs with the same name at the top level), they are numbered
+``_1``, ``_2``, ... in the order they are found. Names coming from ``frame_`` and ``link_`` entries of a
+reused sub-assembly are numbered the same way (``arm_hand_1``, ``arm_hand_2``).
+
+Links of parts inside a sub-assembly are named after their part, like the other links (``doubleu``,
+``doubleu_2``, ...): only joints, frames and ``link_`` names get the sub-assembly prefix.
+
+To give the joints meaningful names, use the :ref:`rename_dofs <rename-dofs>` entry of ``config.json``, for
+example ``{"arm_elbow_1": "left_elbow", "arm_elbow_2": "right_elbow"}``.
 
 Naming links
 ------------
@@ -111,10 +153,24 @@ The robot can have multiple links. In that case, the first instance appearing on
 
     In that case, you might consider using multiple URDF files, or :ref:`adding a dummy base link<processor_dummy_base_link>`. However, this will fix all the base links to the base link without freedom.
 
-Gear relations
---------------
+Relations
+---------
 
-Gear relations are exported by onshape-to-robot. Be sure to click the **source joint** first, and then the **target joint**. They will be exported as ``<mimic>`` in :doc:`URDF <exporter_urdf>` and :doc:`SDF <exporter_sdf>` formats, and as equality constraints in :doc:`MuJoCo <exporter_mujoco>`.
+The following Onshape relations between two ``dof_`` mates are exported by onshape-to-robot:
+
+* **Gear** relations, between two revolute joints,
+* **Linear** relations, between two prismatic (slider) joints,
+* **Rack and pinion** relations, between a revolute and a prismatic joint. The revolute joint (the pinion) is the source, whatever the order of selection, and the distance per revolution is converted to meters per radian.
+
+For gear and linear relations, be sure to click the **source joint** first, and then the **target joint**. They will be exported as ``<mimic>`` in :doc:`URDF <exporter_urdf>` and :doc:`SDF <exporter_sdf>` formats, and as equality constraints in :doc:`MuJoCo <exporter_mujoco>`. In MuJoCo, joints driven by a relation are not actuated, unless specified otherwise.
+
+.. note::
+
+    A joint can only be driven by one relation in URDF and SDF. If a joint is driven by several relations, one of them is reversed when possible (its source then follows its target): preferably not a rack and pinion relation, then the one whose source drives the fewest joints. Otherwise, only the first relation is exported in URDF and SDF, with a warning, while MuJoCo gets all of them. A relation that would make two joints drive each other is ignored.
+
+    When the source of a relation is itself driven by a relation, the joint directly follows the joint driving its source (with the product of the multipliers), since many tools don't support a mimic joint mimicking another one.
+
+    Relations using inverted DOFs (``dof_..._inv``) are supported. The relations of articulated sub-assemblies are exported too, and a relation can relate mates of sub-assemblies. Screw relations are not supported, and are ignored with a warning, as are suppressed relations.
 
 .. image:: _static/img/gear.png
     :align: center

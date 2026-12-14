@@ -1,7 +1,11 @@
 from __future__ import annotations
+from collections import Counter
+import copy
+from dataclasses import dataclass
+import re
 import numpy as np
 from .config import Config
-from .message import error, info, bright, success, warning
+from .message import info, bright, success, warning
 from .onshape_api.client import Client
 from .robot import Joint
 from .expression import ExpressionParser
@@ -9,15 +13,34 @@ from .expression import ExpressionParser
 INSTANCE_IGNORE = -1
 
 
+@dataclass(frozen=True)
+class _FeatureContext:
+    """Feature and expression data for one assembly element."""
+
+    features: dict
+    expression_parser: ExpressionParser
+    configuration_parameters: dict[str, str]
+    matevalues: dict | None
+
+
 class Frame:
     """
     Represents a frame attached
     """
 
-    def __init__(self, body_id: int, name: str, T_world_frame: np.ndarray):
+    def __init__(
+        self,
+        body_id: int,
+        name: str,
+        T_world_frame: np.ndarray,
+        source_path: list[str] | None = None,
+    ):
         self.body_id: int = body_id
         self.name: str = name
         self.T_world_frame: np.ndarray = T_world_frame
+        # For frame_ entries: path of the sub-assembly instance they come from
+        # ([] at the root); None for frames that can't be renamed (closures)
+        self.source_path: list[str] | None = source_path
 
 
 class DOF:
@@ -41,6 +64,12 @@ class DOF:
         self.joint_type: str = joint_type
         self.T_world_mate: np.ndarray = T_world_mate
         self.limits: tuple | None = limits
+        # Path of the sub-assembly instance the DOF comes from (None at the root)
+        self.source_path: list[str] | None = None
+        # Feature id of the mate (in the assembly it comes from), and whether
+        # the DOF is inverted (dof_..._inv), for the relations
+        self.feature_id: str | None = None
+        self.inverted: bool = False
         self.axis: np.ndarray = axis
 
     def flip(self, flip_limits: bool = True):
@@ -90,6 +119,10 @@ class Assembly:
         self.dofs: list[DOF] = []
         # Features data
         self.features: dict = {}
+        # Feature data for nested assembly elements
+        self._feature_contexts: dict[
+            tuple[str, str, str, str, str], _FeatureContext
+        ] = {}
         # Configuration values
         self.configuration_parameters: dict = {}
         # Dictionnary mapping items to their children in the tree
@@ -98,8 +131,17 @@ class Assembly:
         self.root_nodes: list = []
         # Overriden link names
         self.link_names: dict[int, str] = {}
-        # Relation indexed by target joints, values are [source joint, ratio]
+        # Path of the sub-assembly instance each link_ name comes from ([] at the root)
+        self.link_name_paths: dict[int, list[str]] = {}
+        # Relations indexed by target DOF, values are (source DOF, multiplier,
+        # relation type). DOF objects until the DOF names are final, then DOF
+        # names. A target can be driven by several relations.
         self.relations: dict = {}
+        # (path, subassembly data, name prefix) for each sub-assembly instance
+        self.subassembly_instances: list[tuple[list[str], dict, str]] = []
+        # Paths of the sub-assembly instances containing dof_ mates
+        self.articulated_paths: set[tuple[str, ...]] = set()
+        self._mated_paths_cache: set[tuple[str, ...]] | None = None
 
         self.ensure_workspace_or_version()
         self.find_assembly()
@@ -107,10 +149,13 @@ class Assembly:
         self.retrieve_assembly()
         self.find_instances()
         self.load_features()
+        self.ignore_locked_subassemblies()
         self.load_configuration()
         self.process_mates()
         self.build_trees()
         self.find_relations()
+        self.finalize_dof_names()
+        self.finalize_frame_and_link_names()
         print("")
 
     def ensure_workspace_or_version(self):
@@ -218,9 +263,15 @@ class Assembly:
                         options,
                     ]
                 elif type_name.startswith("BTMConfigurationParameterBoolean"):
-                    parameters[message["parameterName"]] = ["bool"]
+                    parameters[message["parameterName"]] = [
+                        "bool",
+                        message["parameterId"],
+                    ]
                 elif type_name.startswith("BTMConfigurationParameterQuantity"):
-                    parameters[message["parameterName"]] = ["quantity"]
+                    parameters[message["parameterName"]] = [
+                        "quantity",
+                        message["parameterId"],
+                    ]
 
             # Parsing configuration
             parts = self.config.configuration.split(";")
@@ -240,7 +291,15 @@ class Assembly:
                             )
 
                         value = parameters[key][3][parameters[key][2].index(value)]
-                        key = parameters[key][1]
+                    elif parameters[key][0] == "bool":
+                        # e.g. "True" when written as a JSON boolean in config.json
+                        if value.lower() not in ("true", "false"):
+                            raise Exception(
+                                f'ERROR: Value "{value}" for configuration parameter "{key}" should be true or false'
+                            )
+                        value = value.lower()
+                    # The API expects the parameter id, which can differ from its name
+                    key = parameters[key][1]
                     processed_configuration.append(f"{key}={value.replace(' ', '+')}")
 
             # Re-writing the configuration
@@ -280,7 +339,7 @@ class Assembly:
                 self.get_occurrence(path)["instance"] = instance
 
                 if instance["type"] == "Assembly":
-                    if not instance["suppressed"]:
+                    if not instance.get("suppressed", False):
                         d = instance["documentId"]
                         m = instance["documentMicroversion"]
                         e = instance["elementId"]
@@ -292,9 +351,12 @@ class Assembly:
                                 and sub_assembly["elementId"] == e
                                 and sub_assembly["configuration"] == c
                             ):
-                                self.find_instances(
-                                    prefix + [instance["id"]], sub_assembly["instances"]
+                                self.subassembly_instances.append(
+                                    (path, sub_assembly, self.name_prefix(path))
                                 )
+                                if self.has_dof_mate(sub_assembly):
+                                    self.articulated_paths.add(tuple(path))
+                                self.find_instances(path, sub_assembly["instances"])
 
     def load_features(self):
         """
@@ -316,6 +378,64 @@ class Assembly:
             wmv="v" if self.version_id else "w",
             configuration=self.config.configuration,
         )
+
+    def ignore_locked_subassemblies(self):
+        """
+        Sub-assembly instances locked in Onshape (padlock in the instance list)
+        are exported as a single rigid link: their dof_ mates are ignored.
+
+        The API doesn't expose the lock on the instance, but the mate values of
+        a locked instance are missing from the root assembly's mate values
+        (they are listed with their ownerOccurrencePath otherwise).
+        """
+        values = (self.matevalues or {}).get("mateValues") or []
+        if not values:
+            if self.articulated_paths:
+                # Articulated sub-assemblies always have mate values unless
+                # locked: an empty answer more likely means the values couldn't
+                # be read, so don't freeze everything.
+                print(
+                    warning(
+                        "WARNING: no mate values returned for the assembly, locked"
+                        " sub-assemblies can't be detected (all are considered unlocked)"
+                    )
+                )
+            return
+
+        # Only mates that move have a value (a FASTENED dof_ mate has none), so
+        # only sub-assemblies with such a dof_ mate can be checked
+        subassemblies = {
+            tuple(path): sub for path, sub, _ in self.subassembly_instances
+        }
+
+        def has_valued_dof(subassembly: dict) -> bool:
+            return any(
+                feature["featureType"] == "mate"
+                and not feature["suppressed"]
+                and feature["featureData"]["name"].startswith("dof_")
+                and feature["featureData"].get("mateType") != "FASTENED"
+                for feature in subassembly.get("features", [])
+            )
+
+        owners = [tuple(value.get("ownerOccurrencePath") or []) for value in values]
+        for path in sorted(self.articulated_paths, key=len):
+            if path not in self.articulated_paths:
+                continue
+            if not has_valued_dof(subassemblies[path]):
+                continue
+            if not any(owner[: len(path)] == path for owner in owners):
+                locked = {
+                    other
+                    for other in self.articulated_paths
+                    if other[: len(path)] == path
+                }
+                self.articulated_paths -= locked
+                name = self.get_occurrence(list(path))["instance"]["name"]
+                print(
+                    info(
+                        f"* Sub-assembly {name} is locked in Onshape, its dof_ mates are ignored"
+                    )
+                )
 
     def load_configuration(self):
         """
@@ -370,6 +490,79 @@ class Assembly:
 
         return T_world_part
 
+    @staticmethod
+    def _path_key(path: list[str]) -> str:
+        """Convert an occurrence path list to a flat instance_body key."""
+        return "/".join(path)
+
+    @staticmethod
+    def has_dof_mate(subassembly: dict) -> bool:
+        """Whether a sub-assembly defines an active dof_ mate."""
+        return any(
+            feature["featureType"] == "mate"
+            and not feature["suppressed"]
+            and feature["featureData"]["name"].startswith("dof_")
+            for feature in subassembly.get("features", [])
+        )
+
+    def _body_key_for_path(self, path: list[str]) -> str:
+        """Return the instance_body key of the body containing an occurrence.
+
+        An occurrence inside an articulated sub-assembly belongs to the child
+        of the deepest such sub-assembly containing it. Any other occurrence
+        belongs to its top-level instance.
+        """
+        for depth in range(len(path) - 1, 0, -1):
+            if tuple(path[:depth]) in self.articulated_paths:
+                return self._path_key(path[: depth + 1])
+        return path[0]
+
+    @staticmethod
+    def _slugify_instance_name(name: str) -> str:
+        """Turn an instance name like "Right arm <1>" into "right_arm"."""
+        name = re.sub(r"\s*<\d+>\s*$", "", name)
+        name = re.sub(r"[^a-z0-9]+", "_", name.lower())
+        return name.strip("_")
+
+    def name_prefix(self, path: list[str]) -> str:
+        """Prefix for names coming from the sub-assembly instance at path.
+
+        It joins the names of all instances along the path, so that two
+        instances of the same sub-assembly never produce the same names.
+        """
+        return "_".join(
+            self._slugify_instance_name(
+                self.get_occurrence(path[:depth])["instance"]["name"]
+            )
+            for depth in range(1, len(path) + 1)
+        )
+
+    def _prefix_feature_data(
+        self, data: dict, prefix: list[str], name_prefix: str
+    ) -> dict:
+        """Return a copy of a sub-assembly feature expressed from the root.
+
+        Mated occurrence paths are prefixed with the sub-assembly path, and
+        the feature name with name_prefix (keeping dof_, fix_, closing_ and
+        frame_ first).
+        """
+        patched = copy.copy(data)
+        patched["matedEntities"] = []
+        for entity in data["matedEntities"]:
+            patched_entity = copy.copy(entity)
+            patched_entity["matedOccurrence"] = prefix + entity["matedOccurrence"]
+            patched["matedEntities"].append(patched_entity)
+
+        raw_name = data["name"]
+        for known_prefix in ("dof_", "fix_", "closing_", "frame_"):
+            if raw_name.startswith(known_prefix):
+                patched["name"] = (
+                    f"{known_prefix}{name_prefix}_{raw_name[len(known_prefix):]}"
+                )
+                return patched
+        patched["name"] = f"{name_prefix}_{raw_name}"
+        return patched
+
     def cs_to_transformation(self, cs: dict) -> np.ndarray:
         """
         Convert a coordinate system to a transformation matrix
@@ -396,16 +589,37 @@ class Assembly:
         self.instance_body[id] = self.current_body_id
         self.current_body_id += 1
 
-    def merge_bodies(self, occurrence_A: str, occurrence_B: str):
-        # Ensure occurrences are body
-        if occurrence_A not in self.instance_body:
-            self.make_body(occurrence_A)
-        if occurrence_B not in self.instance_body:
-            self.make_body(occurrence_B)
+    def _drop_empty_wrapper_instances(self) -> None:
+        """Ignore bodies that contain neither a DOF endpoint nor a leaf part.
 
-        # Merging bodies
-        body1_id = self.instance_body[occurrence_A]
-        body2_id = self.instance_body[occurrence_B]
+        Nested assemblies can leave wrapper bodies after their children have
+        been assigned to articulated bodies. Empty wrappers must not become
+        floating roots in the exported model.
+        """
+        dof_bodies = {dof.body1_id for dof in self.dofs} | {
+            dof.body2_id for dof in self.dofs
+        }
+        part_bodies = {
+            body_id
+            for path, occurrence in self.occurrences.items()
+            if occurrence.get("instance", {}).get("type") == "Part"
+            if (body_id := self._occurrence_body(list(path))) is not None
+        }
+        empty_bodies = {
+            body_id
+            for body_id in self.instance_body.values()
+            if body_id != INSTANCE_IGNORE
+            and body_id not in dof_bodies
+            and body_id not in part_bodies
+        }
+        for instance_key, body_id in self.instance_body.items():
+            if body_id in empty_bodies:
+                self.instance_body[instance_key] = INSTANCE_IGNORE
+
+    def merge_body_ids(self, body1_id: int, body2_id: int):
+        """Merge two bodies by id (lower id is kept)."""
+        if body1_id == body2_id:
+            return
         if body1_id > body2_id:
             body1_id, body2_id = body2_id, body1_id
 
@@ -419,6 +633,81 @@ class Assembly:
             if dof.body2_id == body2_id:
                 dof.body2_id = body1_id
 
+    def merge_bodies(self, occurrence_A: str, occurrence_B: str):
+        # Ensure occurrences are body
+        if occurrence_A not in self.instance_body:
+            self.make_body(occurrence_A)
+        if occurrence_B not in self.instance_body:
+            self.make_body(occurrence_B)
+
+        self.merge_body_ids(
+            self.instance_body[occurrence_A], self.instance_body[occurrence_B]
+        )
+
+    def _merge_articulated_wrappers(self) -> None:
+        """Attach each articulated assembly wrapper to its base child body."""
+        assemblies = sorted(
+            self.subassembly_instances,
+            key=lambda entry: len(entry[0]),
+            reverse=True,
+        )
+        for prefix, subassembly, _name_prefix in assemblies:
+            if tuple(prefix) not in self.articulated_paths:
+                continue
+
+            children = [
+                instance
+                for instance in subassembly["instances"]
+                if self.is_active_instance(instance)
+            ]
+            with_body = [
+                instance
+                for instance in children
+                if self._path_key(prefix + [instance["id"]]) in self.instance_body
+            ]
+            if not with_body:
+                continue
+
+            # Children with no body (no mate at all) follow the wrapper, i.e.
+            # the base body: prefer the part fixed in the sub-assembly
+            base = with_body[0]
+            unmated = [
+                instance
+                for instance in children
+                if instance not in with_body
+                and tuple(prefix + [instance["id"]]) not in self._mated_paths()
+            ]
+            if unmated:
+                fixed_ids = self._fixed_instance_ids(subassembly)
+                fixed = [
+                    instance for instance in with_body if instance["id"] in fixed_ids
+                ]
+                if fixed:
+                    base = fixed[0]
+                    reason = f"the fixed part {base['name']}"
+                else:
+                    reason = (
+                        f"{base['name']} (no fixed part with mates in the sub-assembly)"
+                    )
+                wrapper_name = self.get_occurrence(prefix)["instance"]["name"]
+                print(
+                    warning(
+                        f"WARNING: {', '.join(i['name'] for i in unmated)} in"
+                        f" {wrapper_name} has no mate, attached to {reason}"
+                    )
+                )
+
+            wrapper_key = self._path_key(prefix)
+            base_key = self._path_key(prefix + [base["id"]])
+            if wrapper_key not in self.instance_body:
+                self.instance_body[wrapper_key] = self.instance_body[base_key]
+                continue
+
+            self.merge_body_ids(
+                self.instance_body[wrapper_key],
+                self.instance_body[base_key],
+            )
+
     def translation(self, x: float, y: float, z: float) -> np.ndarray:
         return np.array(
             [
@@ -429,24 +718,29 @@ class Assembly:
             ]
         )
 
+    def is_active_instance(self, instance: dict) -> bool:
+        """
+        An instance is active if it is resolved (unresolved instances, for example
+        referencing a deleted element, have no type) and not suppressed
+        """
+        return "type" in instance and not instance.get("suppressed", False)
+
     def process_mates(self):
         """
         Pre-assign all top-level instances to a separate body id
         """
         top_level_instances = self.assembly_data["rootAssembly"]["instances"]
-        self.make_body(top_level_instances[0]["id"])
+        first_instance = next(
+            filter(self.is_active_instance, top_level_instances),
+            top_level_instances[0],
+        )
+        self.make_body(first_instance["id"])
 
         # We first search for DOFs
         for data, occurrence_A, occurrence_B in self.feature_mating_two_occurrences():
             if data["name"].startswith("dof_"):
-                # Process the DOF name, removing dof prefix and inv suffix
-                parts = data["name"].split("_")
-                del parts[0]
-                data["inverted"] = False
-                if parts[-1] == "inv" or parts[-1] == "inverted":
-                    data["inverted"] = True
-                    del parts[-1]
-                name = "_".join(parts)
+                name, data["inverted"] = self.parse_dof_name(data["name"])
+                parts = name.split("_")
 
                 if name == "":
                     raise Exception(
@@ -461,22 +755,39 @@ class Assembly:
                     else:
                         joint_type = Joint.REVOLUTE
 
-                    if not self.config.ignore_limits:
-                        limits = self.get_limits(joint_type, data["name"])
+                    # Continuous joints have no limits, even if some are
+                    # enabled on the mate
+                    if joint_type == Joint.REVOLUTE and not self.config.ignore_limits:
+                        limits = self.get_limits(
+                            joint_type,
+                            data["name"],
+                            data.get("_source_name"),
+                            data.get("_subassembly"),
+                        )
                 elif data["mateType"] == "SLIDER":
                     joint_type = Joint.PRISMATIC
                     if not self.config.ignore_limits:
-                        limits = self.get_limits(joint_type, data["name"])
+                        limits = self.get_limits(
+                            joint_type,
+                            data["name"],
+                            data.get("_source_name"),
+                            data.get("_subassembly"),
+                        )
                 elif data["mateType"] == "FASTENED":
                     joint_type = Joint.FIXED
                 elif data["mateType"] == "BALL":
                     joint_type = Joint.BALL
                     if not self.config.ignore_limits:
-                        limits = self.get_limits(joint_type, data["name"])
+                        limits = self.get_limits(
+                            joint_type,
+                            data["name"],
+                            data.get("_source_name"),
+                            data.get("_subassembly"),
+                        )
                 else:
                     raise Exception(
                         f"ERROR: {name} is declared as a DOF but the mate type is {data['mateType']}\n"
-                        + "       Only REVOLUTE, CYLINDRICAL, SLIDER and FASTENED are supported"
+                        + "       Only REVOLUTE, CYLINDRICAL, SLIDER, BALL and FASTENED are supported"
                     )
 
                 # We compute the axis in the world frame
@@ -514,6 +825,10 @@ class Assembly:
                 if data["inverted"]:
                     dof.flip()
 
+                # Sub-assembly instance path the DOF comes from (None at the root)
+                dof.source_path = data.get("_path")
+                dof.feature_id = data.get("_feature_id")
+                dof.inverted = data["inverted"]
                 self.dofs.append(dof)
 
         # Merging fixed links
@@ -533,6 +848,8 @@ class Assembly:
                 occurrence_B = group[k]
 
                 self.merge_bodies(occurrence_A, occurrence_B)
+
+        self._merge_articulated_wrappers()
 
         # Processing frame mates
         for data, occurrence_A, occurrence_B in self.feature_mating_two_occurrences():
@@ -560,7 +877,12 @@ class Assembly:
                 )
 
                 self.frames.append(
-                    Frame(self.instance_body[parent], name, T_world_part)
+                    Frame(
+                        self.instance_body[parent],
+                        name,
+                        T_world_part,
+                        data.get("_path", []),
+                    )
                 )
 
                 if self.config.draw_frames:
@@ -570,8 +892,23 @@ class Assembly:
 
         # Checking that all intances are assigned to a body
         for instance in self.assembly_data["rootAssembly"]["instances"]:
-            if instance["id"] not in self.instance_body and not instance["suppressed"]:
+            if "type" not in instance:
+                # Unresolved instance (e.g. referencing a deleted element), the API
+                # only returns a stub for it, with no type or suppressed status
+                name = instance.get("name", instance["id"])
+                status = instance.get("status", "unknown")
+                print(
+                    warning(
+                        f"WARNING: ignoring unresolved instance {name} (status: {status})"
+                    )
+                )
+            elif (
+                self.is_active_instance(instance)
+                and instance["id"] not in self.instance_body
+            ):
                 self.make_body(instance["id"])
+
+        self._drop_empty_wrapper_instances()
 
         # Processing loop closing frames
         for data, occurrence_A, occurrence_B in self.feature_mating_two_occurrences():
@@ -580,17 +917,16 @@ class Assembly:
             if data["name"].startswith("closing_"):
                 for k in 0, 1:
                     mated_entity = data["matedEntities"][k]
-                    occurrence = mated_entity["matedOccurrence"][0]
+                    occ_path = mated_entity["matedOccurrence"]
+                    body_id = self._occurrence_body(occ_path)
 
-                    T_world_part = self.get_occurrence_transform(
-                        mated_entity["matedOccurrence"]
-                    )
+                    T_world_part = self.get_occurrence_transform(occ_path)
                     T_part_mate = self.get_mate_transform(mated_entity)
                     T_world_mate = T_world_part @ T_part_mate
 
                     self.frames.append(
                         Frame(
-                            self.instance_body[occurrence],
+                            body_id,
                             f"{data['name']}_{k+1}",
                             T_world_mate,
                         )
@@ -599,7 +935,7 @@ class Assembly:
                     if is_hinge_closure:
                         self.frames.append(
                             Frame(
-                                self.instance_body[occurrence],
+                                body_id,
                                 f"{data['name']}_{k+1}_z",
                                 T_world_mate @ self.translation(0, 0, 0.1),
                             )
@@ -630,12 +966,18 @@ class Assembly:
 
         # Search for mate connector named "link_..." to override link names
         for feature in self.assembly_data["rootAssembly"]["features"]:
+            # Suppressed mate connectors reference occurrences that may no longer
+            # exist in the assembly, so skip them like mates and mate groups do.
+            if feature.get("suppressed"):
+                continue
+
             if feature["featureType"] == "mateConnector" and feature["featureData"][
                 "name"
             ].startswith("link_"):
                 link_name = "_".join(feature["featureData"]["name"].split("_")[1:])
-                body_id = self.instance_body[feature["featureData"]["occurrence"][0]]
+                body_id = self._occurrence_body(feature["featureData"]["occurrence"])
                 self.link_names[body_id] = link_name
+                self.link_name_paths[body_id] = []
 
             if feature["featureType"] == "mateConnector" and feature["featureData"][
                 "name"
@@ -643,12 +985,28 @@ class Assembly:
                 name = "_".join(feature["featureData"]["name"].split("_")[1:])
                 occurrence = feature["featureData"]["occurrence"]
                 T_world_occurrence = self.get_occurrence_transform(occurrence)
-                body_id = self.instance_body[occurrence[0]]
+                body_id = self._occurrence_body(occurrence)
                 T_occurrence_mate = self.cs_to_transformation(
                     feature["featureData"]["mateConnectorCS"]
                 )
                 T_world_mate = T_world_occurrence @ T_occurrence_mate
-                self.frames.append(Frame(body_id, name, T_world_mate))
+                self.frames.append(Frame(body_id, name, T_world_mate, []))
+
+        # Same for mate connectors inside sub-assemblies
+        for path, _, name_prefix, data in self.subassembly_features("mateConnector"):
+            occurrence = path + data["occurrence"]
+            body_id = self._occurrence_body(occurrence)
+            name = f"{name_prefix}_" + "_".join(data["name"].split("_")[1:])
+
+            if data["name"].startswith("link_"):
+                self.link_names[body_id] = name
+                self.link_name_paths[body_id] = path
+
+            if data["name"].startswith("frame_"):
+                T_world_occurrence = self.get_occurrence_transform(occurrence)
+                T_occurrence_mate = self.cs_to_transformation(data["mateConnectorCS"])
+                T_world_mate = T_world_occurrence @ T_occurrence_mate
+                self.frames.append(Frame(body_id, name, T_world_mate, path))
 
         print(success(f"* Found total {len(self.dofs)} degrees of freedom"))
 
@@ -663,7 +1021,9 @@ class Assembly:
 
         print(success(f"* Found {len(self.root_nodes)} root nodes:"))
         for root_node in self.root_nodes:
-            print(success(f"  - {self.body_instance(root_node)['name']}"))
+            instance = self.body_instance(root_node)
+            label = instance["name"] if instance else f"body_{root_node}"
+            print(success(f"  - {label}"))
 
     def build_tree(self, root_node: int):
         """
@@ -703,11 +1063,15 @@ class Assembly:
 
     def feature_mating_two_occurrences(self):
         """
-        Iterate over all valid mating feature with two occurrences
+        Iterate over all valid mating features with two occurrences.
+
+        Yields root-level mates first, then internal mates from each
+        subassembly instance (with occurrence paths prefixed to root scope).
         """
         for feature in self.assembly_data["rootAssembly"]["features"]:
             if feature["featureType"] == "mate" and not feature["suppressed"]:
                 data = feature["featureData"]
+                data["_feature_id"] = feature["id"]
 
                 if (
                     "matedEntities" not in data
@@ -717,14 +1081,60 @@ class Assembly:
                 ):
                     continue
 
-                occurrence_A = data["matedEntities"][0]["matedOccurrence"][0]
-                occurrence_B = data["matedEntities"][1]["matedOccurrence"][0]
+                path_a = data["matedEntities"][0]["matedOccurrence"]
+                path_b = data["matedEntities"][1]["matedOccurrence"]
+                occurrence_A = self._body_key_for_path(path_a)
+                occurrence_B = self._body_key_for_path(path_b)
 
                 yield data, occurrence_A, occurrence_B
 
+        for path, subassembly, name_prefix, data in self.subassembly_features("mate"):
+            if (
+                "matedEntities" not in data
+                or len(data["matedEntities"]) != 2
+                or len(data["matedEntities"][0]["matedOccurrence"]) == 0
+                or len(data["matedEntities"][1]["matedOccurrence"]) == 0
+            ):
+                continue
+
+            prefixed_data = self._prefix_feature_data(data, path, name_prefix)
+            prefixed_data["_source_name"] = data["name"]
+            prefixed_data["_subassembly"] = subassembly
+            prefixed_data["_path"] = path
+            path_a = prefixed_data["matedEntities"][0]["matedOccurrence"]
+            path_b = prefixed_data["matedEntities"][1]["matedOccurrence"]
+            occurrence_A = self._body_key_for_path(path_a)
+            occurrence_B = self._body_key_for_path(path_b)
+            yield prefixed_data, occurrence_A, occurrence_B
+
+    def contains_articulated(self, path: list[str]) -> bool:
+        """Whether the sub-assembly at path is articulated or contains one.
+
+        Features of other sub-assemblies are ignored: such a sub-assembly is
+        a single rigid body, as if it had no internal features.
+        """
+        return any(
+            articulated_path[: len(path)] == tuple(path)
+            for articulated_path in self.articulated_paths
+        )
+
+    def subassembly_features(self, feature_type: str):
+        """
+        Yield (path, subassembly, name prefix, feature data) for active features
+        of the given type in sub-assemblies that are articulated or contain one.
+        """
+        for path, subassembly, name_prefix in self.subassembly_instances:
+            if not self.contains_articulated(path):
+                continue
+            for feature in subassembly.get("features", []):
+                if feature["featureType"] == feature_type and not feature["suppressed"]:
+                    # Relations refer to the mates by their feature id
+                    feature["featureData"]["_feature_id"] = feature["id"]
+                    yield path, subassembly, name_prefix, feature["featureData"]
+
     def feature_mate_groups(self):
         """
-        Find mate groups in the assembly
+        Find mate groups in the assembly (root-level and inside subassemblies).
         """
         groups = []
 
@@ -734,102 +1144,547 @@ class Assembly:
                 data = feature["featureData"]
 
                 for occurrence in data["occurrences"]:
-                    group.append(occurrence["occurrence"][0])
-            groups.append(group)
+                    group.append(self._body_key_for_path(occurrence["occurrence"]))
+            if group:
+                groups.append(group)
+
+        for path, _, _, data in self.subassembly_features("mateGroup"):
+            group = [
+                self._body_key_for_path(path + occurrence["occurrence"])
+                for occurrence in data["occurrences"]
+            ]
+            if group:
+                groups.append(group)
 
         return groups
 
-    def get_feature_by_id(self, feature_id: str):
+    @staticmethod
+    def parse_dof_name(mate_name: str) -> tuple[str, bool]:
         """
-        Find a specific feature by its ID
+        Name of the DOF of a dof_ mate, without its dof_ prefix and its
+        _inv / _inverted suffix, and whether it is inverted
         """
-        for feature in self.features["features"]:
-            if feature["message"]["featureId"] == feature_id:
-                return feature
-
-        return None
+        parts = mate_name.split("_")[1:]
+        inverted = len(parts) > 0 and parts[-1] in ("inv", "inverted")
+        if inverted:
+            del parts[-1]
+        return "_".join(parts), inverted
 
     def find_relations(self):
         """
-        Finding relations features in the assembly
+        Find supported relations and associate them with their target DOFs.
+
+        The relations are read from the assembly definition, where Onshape
+        resolved their values (in SI units) and their suppression for the
+        configuration.
         """
-        for feature in self.features["features"]:
-            if feature["typeName"] == "BTMMateRelation":
-                relation_name = feature["message"]["name"]
+        # DOFs by (path of the sub-assembly instance, feature id of the mate)
+        dofs_by_key = {
+            (tuple(dof.source_path or []), dof.feature_id): dof
+            for dof in self.dofs
+            if dof.feature_id is not None
+        }
+        # Relations of the root assembly, and of the articulated sub-assemblies
+        relations = [
+            ([], feature["featureData"])
+            for feature in self.assembly_data["rootAssembly"]["features"]
+            if feature["featureType"] == "mateRelation" and not feature["suppressed"]
+        ]
+        relations += [
+            (path, data)
+            for path, _, _, data in self.subassembly_features("mateRelation")
+        ]
+        for path, data in relations:
+            parsed = self._parse_relation_feature(data, path, dofs_by_key)
+            if parsed is None:
+                continue
 
-                mated_dofs = None
-                ratio = None
-                reverse = None
-                for parameter in feature["message"]["parameters"]:
-                    if parameter["message"]["parameterId"] == "matesQuery":
-                        queries = parameter["message"]["queries"]
-                        if len(queries) == 2:
-                            dof1_feature = self.get_feature_by_id(
-                                queries[0]["message"]["featureId"]
-                            )
-                            dof2_feature = self.get_feature_by_id(
-                                queries[1]["message"]["featureId"]
-                            )
-                            if dof1_feature is not None and dof2_feature is not None:
-                                dof1 = dof1_feature["message"]["name"]
-                                dof2 = dof2_feature["message"]["name"]
-                                if dof1.startswith("dof_") and dof2.startswith("dof_"):
-                                    mated_dofs = [dof1[4:], dof2[4:]]
-                    elif parameter["message"]["parameterId"] == "relationRatio":
-                        ratio = self.read_expression(parameter["message"]["expression"])
-                    elif parameter["message"]["parameterId"] == "reverseDirection":
-                        reverse = parameter["message"]["value"]
+            relation_type, source, target, multiplier = parsed
+            relation_name = data["name"]
 
-                if mated_dofs is not None and ratio is not None and reverse is not None:
-                    if not reverse:
-                        ratio = -ratio
-
-                    print(
-                        success(
-                            f"+ Found relation {relation_name} mating {mated_dofs} with ratio {ratio}"
-                        )
+            if self.driven_by(source, target):
+                # e.g. a relation from a joint to itself, or a relation in the
+                # opposite direction of another one
+                print(
+                    warning(
+                        f"WARNING: Relation {relation_name} would make {source.name} "
+                        f"and {target.name} drive each other (redundant with other "
+                        "relations?); ignoring it"
                     )
-                    if mated_dofs[1] in self.relations:
-                        print(
-                            warning(
-                                f"Multiple relations found with {mated_dofs[1]} as target"
-                            )
+                )
+                continue
+
+            print(
+                success(
+                    f"+ Found relation {relation_name} ({relation_type}) "
+                    f"mating {[source.name, target.name]} with multiplier {multiplier}"
+                )
+            )
+            self.relations.setdefault(target, []).append(
+                (source, multiplier, relation_type)
+            )
+
+        self.orient_relations()
+        self.flatten_relations()
+
+    def orient_relations(self):
+        """
+        A joint driven by two relations can't be expressed in URDF and SDF, and
+        in MuJoCo the source of the second one would be guessed as actuated,
+        fighting the first one (e.g. a rack driven by a pinion and by another
+        rack). One of these relations is then reversed when its source is not
+        driven, and when that doesn't close a loop: preferably not a rack and
+        pinion relation (whose source is the pinion), then the one whose source
+        drives the fewest joints (the pinion, driving the rack and a gear, stays
+        the source), so that the result doesn't depend on the order of the
+        relations.
+        """
+        while True:
+            drives = Counter(
+                source
+                for relations in self.relations.values()
+                for source, _, _ in relations
+            )
+            candidates = []
+            for target, relations in self.relations.items():
+                if len(relations) < 2:
+                    continue
+                for index, (source, multiplier, relation_type) in enumerate(relations):
+                    others = relations[:index] + relations[index + 1 :]
+                    if (
+                        source not in self.relations
+                        and multiplier != 0
+                        and not any(
+                            self.driven_by(other, source) for other, _, _ in others
                         )
+                    ):
+                        key = (relation_type == "RACK_AND_PINION", drives[source])
+                        candidates.append((key, len(candidates), target, index))
+            if not candidates:
+                return
 
-                    self.relations[mated_dofs[1]] = [mated_dofs[0], ratio]
+            _, _, target, index = min(candidates)
+            source, multiplier, relation_type = self.relations[target].pop(index)
+            self.relations[source] = [(target, 1 / multiplier, relation_type)]
+            print(
+                info(
+                    f"* {target.name} is driven by several relations: {source.name} now "
+                    f"follows {target.name} (multiplier {1 / multiplier})"
+                )
+            )
 
-    def read_parameter_value(self, parameter: str, name: str):
+    def driven_by(self, joint: DOF, other: DOF) -> bool:
+        """
+        Whether joint is other, or is driven by other through the relations
+        found so far
+        """
+        exploring, visited = [joint], set()
+        while exploring:
+            current = exploring.pop()
+            if current == other:
+                return True
+            if current not in visited:
+                visited.add(current)
+                exploring += [
+                    source for source, _, _ in self.relations.get(current, [])
+                ]
+        return False
+
+    def flatten_relations(self):
+        """
+        Relations whose source is itself driven by a single relation refer to
+        the source of that relation instead (e.g. a rack driven by a pinion,
+        driving another rack: both racks then follow the pinion). Many tools
+        (MoveIt, yourdfpy...) don't support a mimic joint mimicking another
+        mimic joint. Identical relations are then merged.
+        """
+        for target, relations in self.relations.items():
+            for index, (source, multiplier, relation_type) in enumerate(relations):
+                visited = {target}
+                while (
+                    source not in visited
+                    and len(self.relations.get(source, [])) == 1
+                    and self.relations[source][0][0] not in visited
+                ):
+                    visited.add(source)
+                    source, source_multiplier, _ = self.relations[source][0]
+                    multiplier *= source_multiplier
+                relations[index] = (source, multiplier, relation_type)
+
+            # Redundant relations (e.g. three gears related two by two) then
+            # give the same relation several times
+            unique = []
+            for relation in relations:
+                if not any(
+                    relation[0] == other[0] and np.isclose(relation[1], other[1])
+                    for other in unique
+                ):
+                    unique.append(relation)
+            relations[:] = unique
+
+    def _parse_relation_feature(
+        self, parameters: dict, path: list[str], dofs_by_key: dict[tuple, DOF]
+    ) -> tuple[str, DOF, DOF, float] | None:
+        """
+        Parse one Onshape relation (of the assembly at the given instance path)
+        into (type, source, target, multiplier)
+        """
+        relation_name = parameters["name"]
+        relation_type = parameters.get("relationType")
+
+        if relation_type == "SCREW":
+            print(
+                warning(
+                    f"WARNING: Screw relation {relation_name} is not supported; ignoring it"
+                )
+            )
+            return None
+        if relation_type not in ("GEAR", "RACK_AND_PINION", "LINEAR"):
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} has unsupported type "
+                    f"{relation_type!r}; ignoring it"
+                )
+            )
+            return None
+
+        # The mates can be in sub-assemblies (occurrence of the instance)
+        dofs = [
+            dofs_by_key.get(
+                (tuple(path + mate.get("occurrence", [])), mate["featureId"])
+            )
+            for mate in parameters.get("mates", [])
+        ]
+        if len(dofs) != 2 or None in dofs:
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} doesn't relate two DOFs of "
+                    "the robot (dof_ mates); ignoring it"
+                )
+            )
+            return None
+
+        endpoints = self._relation_endpoints(relation_name, relation_type, dofs)
+        if endpoints is None:
+            return None
+        source, target = endpoints
+
+        multiplier = self._relation_multiplier(relation_name, relation_type, parameters)
+        if multiplier is None:
+            return None
+        # The joint coordinate of an inverted DOF is the opposite of the
+        # Onshape mate value
+        if source.inverted != target.inverted:
+            multiplier = -multiplier
+
+        return relation_type, source, target, multiplier
+
+    def _relation_endpoints(
+        self,
+        relation_name: str,
+        relation_type: str,
+        dofs: list[DOF],
+    ) -> tuple[DOF, DOF] | None:
+        """Validate endpoint DOF types and return them in source-target order."""
+        first, second = dofs
+        rotational = (Joint.REVOLUTE, Joint.CONTINUOUS)
+        if relation_type == "GEAR":
+            valid = first.joint_type in rotational and second.joint_type in rotational
+            relation_label = "Gear"
+            message = "must connect two rotational DOFs"
+        elif relation_type == "LINEAR":
+            valid = (
+                first.joint_type == Joint.PRISMATIC
+                and second.joint_type == Joint.PRISMATIC
+            )
+            relation_label = "Linear"
+            message = "must connect two linear DOFs"
+        else:
+            first_is_rotational = first.joint_type in rotational
+            second_is_rotational = second.joint_type in rotational
+            first_is_linear = first.joint_type == Joint.PRISMATIC
+            second_is_linear = second.joint_type == Joint.PRISMATIC
+            if first_is_rotational and second_is_linear:
+                return first, second
+            if second_is_rotational and first_is_linear:
+                return second, first
+            valid = False
+            relation_label = "Rack and pinion"
+            message = "must connect one rotational and one linear DOF"
+
+        if not valid:
+            print(
+                warning(
+                    f"WARNING: {relation_label} relation "
+                    f"{relation_name} {message}; ignoring it"
+                )
+            )
+            return None
+        return first, second
+
+    def _relation_multiplier(
+        self, relation_name: str, relation_type: str, parameters: dict
+    ) -> float | None:
+        """Read and sign the relation multiplier in robot joint coordinates."""
+        if relation_type == "RACK_AND_PINION":
+            length = parameters.get("relationLength")
+            if length is None:
+                print(
+                    warning(
+                        f"WARNING: Rack and pinion relation {relation_name} "
+                        "has no distance-per-revolution; ignoring it"
+                    )
+                )
+                return None
+            # Distance per full turn (in meters); joint coordinates use meters
+            # and radians.
+            multiplier = float(length) / (2 * np.pi)
+        else:
+            ratio = parameters.get("relationRatio")
+            if ratio is None:
+                print(
+                    warning(
+                        f"WARNING: Relation {relation_name} is missing required "
+                        "mate or parameter data; ignoring it"
+                    )
+                )
+                return None
+            multiplier = float(ratio)
+
+        reverse = parameters.get("reverseDirection")
+        if reverse is None:
+            print(
+                warning(
+                    f"WARNING: Relation {relation_name} is missing required "
+                    "mate or parameter data; ignoring it"
+                )
+            )
+            return None
+
+        # Onshape's unchecked direction couples opposite signs.
+        return multiplier if reverse else -multiplier
+
+    def _duplicate_suffixes(self, group: list[DOF]) -> list[str]:
+        """
+        Suffixes telling apart DOFs that share a name: the "<n>" of the
+        instances they come from, at the levels where they differ (Leg <4>
+        gives "4"), or 1, 2, 3, ... in the order found if that doesn't work.
+        """
+        return self._instance_number_suffixes([dof.source_path for dof in group])
+
+    def _instance_number_suffixes(self, paths: list[list[str] | None]) -> list[str]:
+        """
+        Suffixes telling apart entries coming from sub-assembly instances whose
+        names only differ by their "<n>": the "<n>" at the levels where they
+        differ, or 1, 2, 3, ... in the given order if that doesn't work.
+        """
+
+        def instance_numbers(path: list[str] | None) -> list[str]:
+            path = path or []
+            numbers = []
+            for depth in range(1, len(path) + 1):
+                name = self.get_occurrence(path[:depth])["instance"]["name"]
+                match = re.search(r"<(\d+)>\s*$", name)
+                numbers.append(match.group(1) if match else "")
+            return numbers
+
+        group = paths
+        numbers = [instance_numbers(path) for path in paths]
+        if all(numbers) and len({len(n) for n in numbers}) == 1:
+            differing = [
+                depth
+                for depth in range(len(numbers[0]))
+                if len({n[depth] for n in numbers}) > 1
+            ]
+            suffixes = ["_".join(n[depth] for depth in differing) for n in numbers]
+            if (
+                differing
+                and all(all(n[depth] for depth in differing) for n in numbers)
+                and len(set(suffixes)) == len(suffixes)
+            ):
+                return suffixes
+        return [str(index) for index in range(1, len(group) + 1)]
+
+    def finalize_frame_and_link_names(self):
+        """
+        Number the names coming from frame_ and link_ entries that are
+        duplicated (both end up as link names in the export), like DOFs: with
+        the "<n>" of the sub-assembly instance they come from (Arm <2> gives
+        arm_hand_2), or 1, 2, 3, ... in the order found.
+        """
+        entries: dict[str, list[tuple]] = {}
+        for frame in self.frames:
+            if frame.source_path is not None:
+                entries.setdefault(frame.name, []).append(
+                    ("frame", frame, frame.source_path)
+                )
+        for body_id, name in self.link_names.items():
+            path = self.link_name_paths.get(body_id, [])
+            entries.setdefault(name, []).append(("link", body_id, path))
+
+        for name, group in entries.items():
+            if len(group) < 2:
+                continue
+            suffixes = self._instance_number_suffixes([path for _, _, path in group])
+            for (kind, target, _), suffix in zip(group, suffixes):
+                new_name = f"{name}_{suffix}"
+                print(
+                    info(
+                        f"* Several frames or links are named {name}, renaming one to {new_name}"
+                    )
+                )
+                if kind == "frame":
+                    target.name = new_name
+                else:
+                    self.link_names[target] = new_name
+
+    def finalize_dof_names(self):
+        """
+        Give every DOF its final, unique name.
+
+        - DOFs sharing the same name (e.g. the same articulated sub-assembly
+          instantiated several times) are all numbered: as soon as there is a
+          "_1", there is a "_2". The number is the "<n>" of the Onshape instance
+          they come from (Arm <2> gives arm_elbow_2). If that doesn't tell them
+          apart (e.g. at the root), they are numbered in the order found.
+        - The "rename_dofs" config entry is then applied: each key is a regular
+          expression matched against the whole DOF name, and the first matching
+          key gives the new name (groups like \\1 can be used). A plain name
+          simply renames that DOF.
+        """
+        groups: dict[str, list[DOF]] = {}
+        for dof in self.dofs:
+            groups.setdefault(dof.name, []).append(dof)
+
+        for name, group in groups.items():
+            if len(group) < 2:
+                continue
+            for dof, suffix in zip(group, self._duplicate_suffixes(group)):
+                dof.name = f"{name}_{suffix}"
+                print(
+                    info(f"* Several DOFs are named {name}, renaming one to {dof.name}")
+                )
+
+        if not isinstance(self.config.rename_dofs, dict):
+            raise Exception(
+                'ERROR: "rename_dofs" should be a dict {"name or pattern": "new name"}'
+            )
+        rules = []
+        for pattern, replacement in self.config.rename_dofs.items():
+            try:
+                rules.append([re.compile(pattern), replacement, False])
+            except re.error as e:
+                raise Exception(f"ERROR: invalid rename_dofs pattern {pattern!r}: {e}")
+
+        for dof in self.dofs:
+            for rule in rules:
+                match = rule[0].fullmatch(dof.name)
+                if match:
+                    new_name = match.expand(rule[1])
+                    print(success(f"+ Renaming DOF {dof.name} to {new_name}"))
+                    dof.name = new_name
+                    rule[2] = True
+                    break
+
+        for pattern, _, used in rules:
+            if not used:
+                print(
+                    warning(
+                        f"WARNING: rename_dofs entry {pattern.pattern!r} matched no DOF"
+                    )
+                )
+
+        duplicates = [
+            n for n, c in Counter(dof.name for dof in self.dofs).items() if c > 1
+        ]
+        if duplicates:
+            raise Exception(
+                f"ERROR: several DOFs are named {', '.join(duplicates)}\n"
+                + '       Use the "rename_dofs" entry of config.json to give them distinct names'
+            )
+
+        # Relations now refer to the DOFs by their final names
+        self.relations = {
+            target.name: [
+                (source.name, multiplier, relation_type)
+                for source, multiplier, relation_type in relations
+            ]
+            for target, relations in self.relations.items()
+        }
+
+    def read_boolean_parameter(
+        self, parameter: dict, name: str, configuration_parameters: dict[str, str]
+    ) -> bool:
+        """
+        Read a boolean parameter (e.g. limitsEnabled), which can be configured
+        """
+        if parameter["typeName"] != "BTMParameterConfigured":
+            return parameter["message"]["value"]
+
+        message = parameter["message"]
+        parameter_value = configuration_parameters[message["configurationParameterId"]]
+        for value in message["values"]:
+            if value["typeName"] == "BTMConfiguredValueByBoolean":
+                matches = value["message"]["booleanValue"] == (parameter_value == "true")
+            elif value["typeName"] == "BTMConfiguredValueByEnum":
+                matches = value["message"]["enumValue"] == parameter_value
+            else:
+                raise Exception(
+                    f"Can't read value of parameter {name} configured with {value['typeName']}"
+                )
+            if matches:
+                return value["message"]["value"]["message"]["value"]
+
+        raise Exception(
+            f"Could not find the value of {name} for the configuration "
+            f"{message['configurationParameterId']}={parameter_value}"
+        )
+
+    def read_parameter_value(
+        self,
+        parameter: dict,
+        name: str,
+        expression_parser: ExpressionParser | None = None,
+        configuration_parameters: dict[str, str] | None = None,
+    ) -> float | None:
         """
         Try to read a parameter value from Onshape
         """
+        parser = expression_parser or self.expression_parser
+        configured_values = (
+            configuration_parameters
+            if configuration_parameters is not None
+            else self.configuration_parameters
+        )
 
         # This is an expression
         if parameter["typeName"] == "BTMParameterNullableQuantity":
-            return self.read_expression(parameter["message"]["expression"])
+            return parser.eval_expr(parameter["message"]["expression"])
         if parameter["typeName"] == "BTMParameterConfigured":
             message = parameter["message"]
-            parameterValue = self.configuration_parameters[
-                message["configurationParameterId"]
-            ]
+            parameterValue = configured_values[message["configurationParameterId"]]
 
             for value in message["values"]:
                 if value["typeName"] == "BTMConfiguredValueByBoolean":
                     booleanValue = parameterValue == "true"
                     if value["message"]["booleanValue"] == booleanValue:
-                        return self.read_expression(
+                        return parser.eval_expr(
                             value["message"]["value"]["message"]["expression"]
                         )
                 elif value["typeName"] == "BTMConfiguredValueByEnum":
                     if value["message"]["enumValue"] == parameterValue:
-                        return self.read_expression(
+                        return parser.eval_expr(
                             value["message"]["value"]["message"]["expression"]
                         )
                 else:
                     raise Exception(
-                        "Can't read value of parameter {name} configured with {value['typeName']}"
+                        f"Can't read value of parameter {name} configured with {value['typeName']}"
                     )
 
-            print(error(f"Coud not find the value for {name}"))
+            raise Exception(
+                f"Could not find the value of {name} for the configuration "
+                f"{message['configurationParameterId']}={parameterValue}"
+            )
         else:
             raise Exception(f"Unknown feature type for {name}: {parameter['typeName']}")
 
@@ -839,15 +1694,15 @@ class Assembly:
         """
         return self.expression_parser.eval_expr(expression)
 
-    def get_offset(self, name: str):
+    def get_offset(self, name: str, matevalues: dict | None):
         """
         Retrieve the offset from current joint position in the assembly
         Currently, this only works with workspace in the API
         """
-        if self.matevalues is None:
+        if matevalues is None:
             return None
 
-        for entry in self.matevalues["mateValues"]:
+        for entry in matevalues["mateValues"]:
             if entry["mateName"] == name:
                 if "rotationZ" in entry:
                     return entry["rotationZ"]
@@ -857,39 +1712,218 @@ class Assembly:
                     print(warning(f"Unknown offset type for {name}"))
         return None
 
-    def get_limits(self, joint_type: str, name: str):
+    @staticmethod
+    def _configuration_values(configuration: str) -> dict[str, str]:
+        """Parse an Onshape full-configuration string."""
+        values = {}
+        for item in configuration.split(";"):
+            parts = item.split("=", maxsplit=1)
+            if len(parts) != 2:
+                continue
+            values[parts[0]] = parts[1].replace("+", " ")
+        return values
+
+    def _subassembly_context(self, subassembly: dict) -> tuple[str, str]:
+        """(wmv, id) to use for API calls on a sub-assembly element."""
+        version_id = subassembly.get("documentVersion")
+        if version_id is not None:
+            # Linked from another document: pinned to a version of that document
+            return "v", version_id
+        if subassembly["documentId"] == self.document_id:
+            # Same document: it shares the root's workspace or version. The
+            # variables and matevalues endpoints don't accept a microversion.
+            if self.version_id:
+                return "v", self.version_id
+            return "w", self.workspace_id
+        return "m", subassembly["documentMicroversion"]
+
+    def _fixed_instance_ids(self, subassembly: dict) -> set[str]:
+        """
+        Ids of the instances fixed inside a sub-assembly. The parent assembly
+        definition doesn't tell it, so this needs the sub-assembly's own one.
+        """
+        wmv, element_version_id = self._subassembly_context(subassembly)
+        definition = self.client.get_assembly(
+            subassembly["documentId"],
+            element_version_id,
+            subassembly["elementId"],
+            wmv=wmv,
+            configuration=subassembly["configuration"],
+        )
+        return {
+            occurrence["path"][0]
+            for occurrence in definition["rootAssembly"]["occurrences"]
+            if occurrence.get("fixed") and len(occurrence["path"]) == 1
+        }
+
+    def _mated_paths(self) -> set[tuple[str, ...]]:
+        """
+        Occurrence paths (and their prefixes) referenced by an active mate or
+        mate group.
+        """
+        if self._mated_paths_cache is None:
+            mated = set()
+            sources = [([], self.assembly_data["rootAssembly"])] + [
+                (path, subassembly)
+                for path, subassembly, _ in self.subassembly_instances
+            ]
+            for prefix, assembly in sources:
+                for feature in assembly.get("features", []):
+                    if feature.get("suppressed"):
+                        continue
+                    data = feature["featureData"]
+                    paths = [
+                        e["matedOccurrence"] for e in data.get("matedEntities", [])
+                    ]
+                    paths += [o["occurrence"] for o in data.get("occurrences", [])]
+                    for path in paths:
+                        path = prefix + path
+                        for depth in range(1, len(path) + 1):
+                            mated.add(tuple(path[:depth]))
+            self._mated_paths_cache = mated
+        return self._mated_paths_cache
+
+    def _load_feature_context(self, subassembly: dict) -> _FeatureContext:
+        """Load and cache feature data for a nested assembly."""
+        wmv, element_version_id = self._subassembly_context(subassembly)
+        key = (
+            subassembly["documentId"],
+            element_version_id,
+            subassembly["elementId"],
+            subassembly["configuration"],
+            wmv,
+        )
+        cached = self._feature_contexts.get(key)
+        if cached is not None:
+            return cached
+
+        parser = ExpressionParser()
+        pending_variables = [
+            variable
+            for entry in self.client.get_variables(
+                key[0],
+                key[1],
+                key[2],
+                wmv=key[4],
+                configuration=key[3],
+            )
+            for variable in entry["variables"]
+            if variable["value"] is not None
+        ]
+        while pending_variables:
+            unresolved = []
+            for variable in pending_variables:
+                try:
+                    parser.variables[variable["name"]] = parser.eval_expr(
+                        variable["value"]
+                    )
+                except ValueError:
+                    unresolved.append(variable)
+            if len(unresolved) == len(pending_variables):
+                break
+            pending_variables = unresolved
+
+        context = _FeatureContext(
+            features=self.client.get_features(
+                key[0],
+                key[1],
+                key[2],
+                wmv=key[4],
+                configuration=key[3],
+            ),
+            expression_parser=parser,
+            configuration_parameters=self._configuration_values(
+                subassembly.get("fullConfiguration", key[3])
+            ),
+            matevalues=self.client.matevalues(
+                key[0],
+                key[1],
+                key[2],
+                wmv=key[4],
+                configuration=key[3],
+            ),
+        )
+        self._feature_contexts[key] = context
+        return context
+
+    def get_limits(
+        self,
+        joint_type: str,
+        name: str,
+        source_name: str | None = None,
+        subassembly: dict | None = None,
+    ) -> tuple[float, float] | None:
         """
         Retrieve (low, high) limits for a given joint, if any
         """
+        feature_name = source_name or name
+        features = self.features
+        parser = self.expression_parser
+        configured_values = self.configuration_parameters
+        matevalues = self.matevalues
+        if subassembly is not None:
+            context = self._load_feature_context(subassembly)
+            features = context.features
+            parser = context.expression_parser
+            configured_values = context.configuration_parameters
+            matevalues = context.matevalues
+
         enabled = False
         minimum, maximum = 0, 0
-        for feature in self.features["features"]:
+        for feature in features["features"]:
             # Find coresponding joint
-            if name == feature["message"]["name"]:
+            if feature_name == feature["message"]["name"]:
                 # Find min and max values
                 for parameter in feature["message"]["parameters"]:
                     if parameter["message"]["parameterId"] == "limitsEnabled":
-                        enabled = parameter["message"]["value"]
+                        enabled = self.read_boolean_parameter(
+                            parameter, feature_name, configured_values
+                        )
 
                 if enabled:
                     for parameter in feature["message"]["parameters"]:
                         if joint_type == Joint.REVOLUTE:
                             if parameter["message"]["parameterId"] == "limitAxialZMin":
-                                minimum = self.read_parameter_value(parameter, name)
+                                minimum = self.read_parameter_value(
+                                    parameter,
+                                    feature_name,
+                                    parser,
+                                    configured_values,
+                                )
                             if parameter["message"]["parameterId"] == "limitAxialZMax":
-                                maximum = self.read_parameter_value(parameter, name)
+                                maximum = self.read_parameter_value(
+                                    parameter,
+                                    feature_name,
+                                    parser,
+                                    configured_values,
+                                )
                         elif joint_type == Joint.PRISMATIC:
                             if parameter["message"]["parameterId"] == "limitZMin":
-                                minimum = self.read_parameter_value(parameter, name)
+                                minimum = self.read_parameter_value(
+                                    parameter,
+                                    feature_name,
+                                    parser,
+                                    configured_values,
+                                )
                             if parameter["message"]["parameterId"] == "limitZMax":
-                                maximum = self.read_parameter_value(parameter, name)
+                                maximum = self.read_parameter_value(
+                                    parameter,
+                                    feature_name,
+                                    parser,
+                                    configured_values,
+                                )
                         elif joint_type == Joint.BALL:
                             if (
                                 parameter["message"]["parameterId"]
                                 == "limitEulerConeAngleMax"
                             ):
                                 minimum = 0
-                                maximum = self.read_parameter_value(parameter, name)
+                                maximum = self.read_parameter_value(
+                                    parameter,
+                                    feature_name,
+                                    parser,
+                                    configured_values,
+                                )
                         else:
                             print(
                                 warning(
@@ -899,7 +1933,7 @@ class Assembly:
                             print(parameter)
         if enabled:
             if joint_type != Joint.BALL:
-                offset = self.get_offset(name)
+                offset = self.get_offset(feature_name, matevalues)
                 if offset is not None:
                     minimum -= offset
                     maximum -= offset
@@ -913,8 +1947,40 @@ class Assembly:
 
     def body_instance(self, body_id: int):
         """
-        Get the (first) instance associated with a given body
+        Get the (first) instance associated with a given body, used to name it.
+
+        For a body inside an articulated sub-assembly, an instance of the
+        sub-assembly is used (the first one of the shallowest level, in the
+        sub-assembly's order), i.e. its part rather than the articulated
+        sub-assembly instance mapped to the same body: the base body of
+        "Leg 2 <1>" is named after its "DoubleU" part, as on master, not
+        "leg_2". Otherwise, root-level instances are searched first. Path keys
+        are matched without splitting on ``/`` because Onshape IDs may contain
+        slashes.
         """
+        nested = [
+            path
+            for path in self.occurrences
+            if len(path) >= 2
+            and path not in self.articulated_paths
+            and self.instance_body.get(self._path_key(list(path))) == body_id
+            and "instance" in self.occurrences[path]
+        ]
+        if nested:
+            # The first instance of the shallowest level, in the order of the
+            # sub-assembly's instance list (as root instances are searched)
+            children = {
+                tuple(path): [i["id"] for i in subassembly["instances"]]
+                for path, subassembly, _ in self.subassembly_instances
+            }
+
+            def order(path):
+                siblings = children.get(path[:-1], [])
+                index = siblings.index(path[-1]) if path[-1] in siblings else 0
+                return (len(path), index)
+
+            return self.occurrences[min(nested, key=order)]["instance"]
+
         for instance in self.assembly_data["rootAssembly"]["instances"]:
             if (
                 instance["id"] in self.instance_body
@@ -922,15 +1988,47 @@ class Assembly:
             ):
                 return instance
 
+        for key, mapped_body_id in self.instance_body.items():
+            if mapped_body_id != body_id:
+                continue
+            # Do not split keys on "/": Onshape instance IDs can contain slashes.
+            for occ_path, occurrence in self.occurrences.items():
+                if self._path_key(list(occ_path)) != key:
+                    continue
+                instance = occurrence.get("instance")
+                if instance is not None:
+                    return instance
+
+        return None
+
+    def _occurrence_body(self, path: list[str]) -> int | None:
+        """Resolve the body for an occurrence using longest-prefix matching.
+
+        Tries progressively shorter prefixes of *path* as keys in
+        instance_body, returning the first match. This allows nested
+        instances split by internal DOFs to be correctly resolved while
+        unsplit internal instances fall back to their parent subassembly body.
+        """
+        for depth in range(len(path), 0, -1):
+            key = self._path_key(path[:depth])
+            if key in self.instance_body:
+                return self.instance_body[key]
         return None
 
     def body_occurrences(self, body_id: int):
         """
-        Retrieve all occurrences associated to a given body id
+        Retrieve all occurrences associated to a given body id.
+
+        Uses longest-prefix matching so that internal instances split by
+        subassembly DOFs resolve to their own body rather than the parent.
+        Occurrences below a suppressed sub-assembly have no instance and are
+        skipped.
         """
         for occurrence in self.assembly_data["rootAssembly"]["occurrences"]:
-            key = occurrence["path"][0]
-            if key in self.instance_body and self.instance_body[key] == body_id:
+            if "instance" not in occurrence:
+                continue
+            resolved = self._occurrence_body(occurrence["path"])
+            if resolved == body_id:
                 yield occurrence
 
     def get_dof(self, body1_id: int, body2_id: int):

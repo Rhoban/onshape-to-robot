@@ -8,6 +8,8 @@ URDF is a very standard format that can be exported by ``onshape-to-robot``. Bel
 
 When using this exporter, frames will be added as a *dummy links* attached to their body using a fixed joint
 
+URDF doesn't support ball joints: the export fails if the robot has some, unless they are replaced with revolute joints using the :doc:`ball_to_euler <processor_ball_to_euler>` processor. The SDF and MuJoCo formats support them.
+
 ``config.json`` entries (URDF)
 ------------------------------
 
@@ -89,7 +91,7 @@ Properties can be specified separately for ``visual`` and ``collision`` geometri
 
 Wildcard patterns (``*``, ``?``, ``[seq]``) are supported for matching part names. When multiple patterns match, properties are merged in order with later matches overriding earlier ones.
 
-All properties are added as nested XML elements within the ``<visual>`` or ``<collision>`` tags. Common URDF geometry properties include:
+All properties are added as nested XML elements within the ``<visual>`` or ``<collision>`` tags. A property set to ``null`` adds no element (e.g. to cancel, for some parts, a property set with a wildcard pattern). Common URDF geometry properties include:
 
 * ``mu1``, ``mu2``: Friction coefficients for collision geometries
 * ``kp``, ``kd``: Contact stiffness and damping parameters

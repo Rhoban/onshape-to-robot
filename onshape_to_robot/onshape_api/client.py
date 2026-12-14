@@ -218,6 +218,32 @@ class Client:
         )
 
     @cache_response
+    def part_studio_mass_properties(
+        self,
+        did,
+        wmvid,
+        eid,
+        wmv="m",
+        configuration="default",
+        linked_document_id=None,
+    ):
+        """
+        Mass properties of all the parts of a part studio, in one request
+        (bodies indexed by part id)
+        """
+        query = {
+            "configuration": configuration,
+            "useMassPropertyOverrides": True,
+            "massAsGroup": False,
+        }
+        if linked_document_id is not None:
+            query["linkDocumentId"] = linked_document_id
+        return self.request(
+            f"/api/partstudios/d/{escape(did)}/{escape(wmv)}/{escape(wmvid)}/e/{escape(eid)}/massproperties",
+            query=query,
+        )
+
+    @cache_response
     def standard_cont_mass_properties(
         self, did, vid, eid, partid, linked_document_id, configuration
     ):

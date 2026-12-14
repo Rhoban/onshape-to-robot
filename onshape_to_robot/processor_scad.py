@@ -1,4 +1,5 @@
 import subprocess
+import tempfile
 import re
 import json
 import os
@@ -56,9 +57,11 @@ class ProcessorScad(Processor):
                     for mesh in part.meshes:
                         if mesh.collision:
                             scad_file = mesh.filename.replace(".stl", ".scad")
+                            # Only the meshes with a .scad file are replaced
+                            # with pure shapes
                             if os.path.exists(scad_file):
                                 part.shapes += self.parse_scad(scad_file, mesh.color)
-                            converted_meshes.append(mesh)
+                                converted_meshes.append(mesh)
 
                     for converted_mesh in converted_meshes:
                         converted_mesh.collision = False
@@ -73,46 +76,55 @@ class ProcessorScad(Processor):
 
         return matrix
 
+    def node_parameters(self, node: str, parameters: str, names: list) -> dict:
+        """
+        Parameters of a CSG node, e.g. 'h = 10, r1 = 5, r2 = 5, center = true'.
+        Other parameters are ignored (OpenSCAD versions can add some, e.g.
+        style = "orig" for spheres)
+        """
+        values = dict(
+            re.findall(r'(\$?\w+) = (\[[^\]]*\]|"[^"]*"|[^,]+)', parameters)
+        )
+        if not all(name in values for name in names):
+            raise Exception(f"! Can't parse CSG {node} parameters: {parameters}")
+
+        return {name: values[name].strip() for name in names}
+
     def cube_parse(self, parameters: str):
-        results = re.findall(r"^size = (.+), center = (.+)$", parameters)
-        if len(results) != 1:
-            raise Exception(f"! Can't parse CSG cube parameters: {parameters}")
+        values = self.node_parameters("cube", parameters, ["size", "center"])
         extra = np.array([self.pure_shape_dilatation] * 3)
 
         return (
-            extra + np.array(json.loads(results[0][0]), dtype=float) / 1000.0
-        ), results[0][1] == "true"
+            extra + np.array(json.loads(values["size"]), dtype=float) / 1000.0
+        ), values["center"] == "true"
 
     def cylinder_parse(self, parameters: str):
-        results = re.findall(
-            r"h = (.+), r1 = (.+), r2 = (.+), center = (.+)", parameters
+        values = self.node_parameters(
+            "cylinder", parameters, ["h", "r1", "r2", "center"]
         )
-        if len(results) != 1:
-            raise Exception(f"! Can't parse CSG cylinder parameters: {parameters}")
-        result = results[0]
         extra = np.array([self.pure_shape_dilatation / 2, self.pure_shape_dilatation])
 
-        return (extra + np.array([result[0], result[1]], dtype=float) / 1000.0), result[
-            3
-        ] == "true"
+        return (
+            extra + np.array([values["h"], values["r1"]], dtype=float) / 1000.0
+        ), values["center"] == "true"
 
     def sphere_parse(self, parameters: str):
-        results = re.findall(r"r = (.+)$", parameters)
-        if len(results) != 1:
-            raise Exception(f"! Can't parse CSG sphere parameters: {parameters}")
+        values = self.node_parameters("sphere", parameters, ["r"])
 
-        return self.pure_shape_dilatation + float(results[0]) / 1000.0
+        return self.pure_shape_dilatation + float(values["r"]) / 1000.0
 
     def extract_node_parameters(self, line: str):
+        """
+        Node name and parameters of a CSG line, e.g. "cube(size = [1, 2, 3]);"
+        or "multmatrix([[...]]) {" (whatever the spacing before the brace).
+        A line that is not a node gives (None, "")
+        """
         line = line.strip()
-        parts = line.split("(", 1)
-        node = parts[0]
-        parameters = parts[1]
-        if parameters[-1] == ";":
-            parameters = parameters[:-2]
-        if parameters[-1] == "{":
-            parameters = parameters[:-3]
-        return node, parameters
+        if "(" not in line or ")" not in line:
+            return None, ""
+        node, parameters = line.split("(", 1)
+
+        return node.strip(), parameters[: parameters.rindex(")")]
 
     def translation(self, x: float, y: float, z: float):
         m = np.eye(4)
@@ -183,10 +195,20 @@ class ProcessorScad(Processor):
         return shapes
 
     def parse_scad(self, scad_file: str, color: np.ndarray):
-        tmp_data = os.getcwd() + "/_tmp_data.csg"
-        os.system("openscad " + scad_file + " -o " + tmp_data)
-        with open(tmp_data, "r", encoding="utf-8") as stream:
-            data = stream.read()
-        os.system("rm " + tmp_data)
+        # Running OpenSCAD without a shell, so that paths with spaces work (and
+        # on Windows), producing the CSG in a temporary directory
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_data = os.path.join(tmp_dir, "data.csg")
+            result = subprocess.run(
+                ["openscad", scad_file, "-o", tmp_data],
+                capture_output=True,
+                text=True,
+            )
+            if result.returncode != 0 or not os.path.exists(tmp_data):
+                raise Exception(
+                    f"OpenSCAD failed to process {scad_file}:\n{result.stderr}"
+                )
+            with open(tmp_data, "r", encoding="utf-8") as stream:
+                data = stream.read()
 
         return self.parse_csg(data, color)
