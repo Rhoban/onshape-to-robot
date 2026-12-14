@@ -174,6 +174,51 @@ def test_joint_properties_mujoco_friction_constraint(tmp_path):
         assert model.dof_solimp[dof][:3] == pytest.approx([0.99, 0.999, 0.001])
 
 
+def test_joint_properties_mujoco_lists(tmp_path):
+    """Values with several numbers can be given as lists in config.json"""
+    properties = {
+        "leg3_a": {"solreffriction": [0.004, 1], "solimpfriction": [0.99, 0.999, 0.001]}
+    }
+    path = export(tmp_path, "quadruped", "mujoco", joint_properties=properties)
+    joint = re.search(r'<joint [^>]*name="leg3_a"[^>]*>', path.read_text()).group(0)
+    assert 'solreffriction="0.004 1"' in joint
+    assert 'solimpfriction="0.99 0.999 0.001"' in joint
+    load_mujoco(path)
+
+
+def test_joint_properties_mujoco_friction_doesnt_creep(tmp_path):
+    """
+    The quadruped standing on the floor, its joints only held by their
+    friction: with stiffer friction constraints, they creep much less
+    """
+    mujoco = pytest.importorskip("mujoco")
+
+    def creep(properties: dict) -> float:
+        default = {"actuated": False, "frictionloss": 2.0, **properties}
+        path = export(
+            tmp_path / str(len(properties)),
+            "quadruped",
+            "mujoco",
+            joint_properties={"default": default},
+        )
+        model = mujoco.MjModel.from_xml_path(str(path.parent / "scene.xml"))
+        data = mujoco.MjData(model)
+        mujoco.mj_forward(model, data)
+        hinges = [
+            model.jnt_qposadr[j]
+            for j in range(model.njnt)
+            if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE
+        ]
+        start = data.qpos[hinges].copy()
+        for _ in range(round(3 / model.opt.timestep)):
+            mujoco.mj_step(model, data)
+        return np.abs(data.qpos[hinges] - start).max()
+
+    soft = creep({})
+    stiff = creep({"solreffriction": "0.004 1", "solimpfriction": "0.99 0.999 0.001"})
+    assert stiff < soft / 10
+
+
 def test_ball_to_euler(tmp_path):
     from onshape_to_robot.exporter_urdf import ExporterURDF
     from onshape_to_robot.processor_ball_to_euler import ProcessorBallToEuler

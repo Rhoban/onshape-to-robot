@@ -468,7 +468,11 @@ class ExporterMuJoCo(Exporter):
             "solimpfriction",
         ):
             if key in joint.properties:
-                joint_xml += f'{key}="{joint.properties[key]}" '
+                value = joint.properties[key]
+                # Several values (e.g. solreffriction) can be given as a list
+                if isinstance(value, (list, tuple)):
+                    value = " ".join(str(item) for item in value)
+                joint_xml += f'{key}="{xml_escape(str(value))}" '
 
         joint_xml += " />"
         self.append(joint_xml)
