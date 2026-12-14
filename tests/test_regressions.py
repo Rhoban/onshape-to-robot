@@ -214,6 +214,53 @@ def test_sdf_continuous_joint_is_revolute_without_limits(tmp_path):
     assert joint.find("axis/limit/upper") is None
 
 
+def test_mass_properties_requested_once_per_part_studio(tmp_path):
+    """
+    The mass properties of the parts are requested once per part studio (and
+    configuration), for all its parts, instead of once per part (the requests
+    to the Onshape API are limited): spm has 39 parts in 5 part studios
+    """
+    from onshape_to_robot.onshape_api.client import Client
+
+    calls = {"part_studio": [], "part": 0}
+    part_studio = Client.part_studio_mass_properties
+    part = Client.part_mass_properties
+
+    def count_part_studio(self, *args, **kwargs):
+        calls["part_studio"].append((args, sorted(kwargs.items())))
+        return part_studio(self, *args, **kwargs)
+
+    def count_part(self, *args, **kwargs):
+        calls["part"] += 1
+        return part(self, *args, **kwargs)
+
+    with mock.patch.object(
+        Client, "part_studio_mass_properties", count_part_studio
+    ), mock.patch.object(Client, "part_mass_properties", count_part):
+        run_cli("spm", tmp_path / "spm", {"output_format": "urdf"})
+    assert len(set(map(str, calls["part_studio"]))) == 5
+    assert calls["part"] == 0
+
+
+def test_mass_properties_of_a_part_missing_from_its_part_studio(tmp_path):
+    """
+    A part missing from the answer for its part studio (e.g. a surface) is
+    requested alone: with no answer for the part studios, the export is the
+    same, with one request per part
+    """
+    from onshape_to_robot.onshape_api.client import Client
+
+    expected = tmp_path / "expected" / "spm"
+    run_cli("spm", expected, {"output_format": "urdf"})
+    with mock.patch.object(
+        Client, "part_studio_mass_properties", lambda self, *a, **k: {"bodies": {}}
+    ):
+        run_cli("spm", tmp_path / "fallback" / "spm", {"output_format": "urdf"})
+    assert (tmp_path / "fallback" / "spm" / "robot.urdf").read_text() == (
+        expected / "robot.urdf"
+    ).read_text()
+
+
 # ------------------------------------------------------------------- config
 def test_url_with_query_string(tmp_path):
     config = make_config(
