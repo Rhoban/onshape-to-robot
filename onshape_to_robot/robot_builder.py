@@ -367,11 +367,19 @@ class RobotBuilder:
                     linked_document_id=self.config.document_id,
                 )
             else:
+                # One request per part studio (and configuration), for all its
+                # parts: the requests to the Onshape API are limited
                 params = self.instance_request_params(instance)
-                mass_properties = self.assembly.client.part_mass_properties(
-                    **params,
-                    partid=instance["partId"],
+                mass_properties = self.assembly.client.part_studio_mass_properties(
+                    **params
                 )
+                if instance["partId"] not in mass_properties.get("bodies", {}):
+                    # Not in the answer for the part studio (e.g. a surface):
+                    # asking for the part itself
+                    mass_properties = self.assembly.client.part_mass_properties(
+                        **params,
+                        partid=instance["partId"],
+                    )
 
             body = mass_properties["bodies"].get(instance["partId"])
 
