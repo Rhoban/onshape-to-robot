@@ -1,0 +1,98 @@
+<?xml version="1.0" ?>
+<!-- Generated using onshape-to-robot -->
+<!-- Onshape document_id: b3886d824a80f55f2da14085 / version_id: a63d2d6e548aab3405fd7f69 -->
+<mujoco model="test_export_relations_patterns2">
+  <compiler angle="radian" meshdir="assets" autolimits="true"/>
+  <default>
+    <default class="test_export_relations_patterns2">
+      <joint frictionloss="0.1" armature="0.005"/>
+      <position kp="50" dampratio="1"/>
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="2"/>
+      </default>
+      <default class="collision">
+        <geom group="3"/>
+      </default>
+    </default>
+  </default>
+  <worldbody>
+    <!-- Link body -->
+    <body name="body" pos="0 0 0" quat="1 0 0 0" childclass="test_export_relations_patterns2">
+      <freejoint name="body_freejoint"/>
+      <inertial pos="-0.00981165 0.000416545 0.0269902" mass="0.729345" fullinertia="0.000575583 0.00162077 0.00174311 1.83318e-05 -4.23112e-06 2.52787e-06"/>
+      <!-- Part body -->
+      <geom type="mesh" class="visual" pos="-0.0101626 0.00057754 0.0259075" quat="0.707096 -3.93e-10 3.85e-10 0.707117" mesh="body" material="body_material"/>
+      <geom type="mesh" class="collision" pos="-0.0101626 0.00057754 0.0259075" quat="0.707096 -3.93e-10 3.85e-10 0.707117" mesh="body" material="body_material"/>
+      <!-- Part pinion -->
+      <geom type="mesh" class="visual" pos="0.0498379 -0.0174207 0.0618075" quat="0.707107 -0.707107 0 -0" mesh="pinion" material="pinion_material"/>
+      <geom type="mesh" class="collision" pos="0.0498379 -0.0174207 0.0618075" quat="0.707107 -0.707107 0 -0" mesh="pinion" material="pinion_material"/>
+      <!-- Part pinion_2 -->
+      <geom type="mesh" class="visual" pos="0.0244379 -0.0174214 0.0618075" quat="0.707107 -0.707107 0 -0" mesh="pinion" material="pinion_material"/>
+      <geom type="mesh" class="collision" pos="0.0244379 -0.0174214 0.0618075" quat="0.707107 -0.707107 0 -0" mesh="pinion" material="pinion_material"/>
+      <!-- Link pinion -->
+      <body name="pinion" pos="-0.0101626 0.00057754 0.0554295" quat="4.03e-10 0.724551 0.689221 -3.75e-10">
+        <!-- Joint from body to pinion -->
+        <joint axis="0 0 1" name="pinion" type="hinge"/>
+        <inertial pos="-9.2759e-05 0.000158606 -0.00635" mass="0.00662445" fullinertia="3.54127e-07 3.59234e-07 5.35284e-07 -4.539e-09 0 0"/>
+        <!-- Part pinion_3 -->
+        <geom type="mesh" class="visual" pos="-0 0 -0.00635" quat="0.707107 0.707107 0 -0" mesh="pinion" material="pinion_material"/>
+        <geom type="mesh" class="collision" pos="-0 0 -0.00635" quat="0.707107 0.707107 0 -0" mesh="pinion" material="pinion_material"/>
+      </body>
+      <!-- Link rack -->
+      <body name="rack" pos="-0.0596934 0.0196261 0.0617795" quat="0.500008 0.500008 -0.499992 -0.499992">
+        <!-- Joint from body to rack -->
+        <joint axis="0 0 1" name="rack" type="slide" range="-0.044450158732 0.001269841268"/>
+        <inertial pos="-0 -0 -0.0508" mass="0.0172392" fullinertia="1.50611e-05 1.50611e-05 4.63418e-07 0 0 0"/>
+        <!-- Part rack -->
+        <geom type="mesh" class="visual" pos="-0 0 -0.0508" quat="1 -0 0 -0" mesh="rack" material="rack_material"/>
+        <geom type="mesh" class="collision" pos="-0 0 -0.0508" quat="1 -0 0 -0" mesh="rack" material="rack_material"/>
+      </body>
+      <!-- Link small_pinion -->
+      <body name="small_pinion" pos="-0.0236326 -0.0128932 0.0554295" quat="3.74e-10 0.670871 0.741574 -4.04e-10">
+        <!-- Joint from body to small_pinion -->
+        <joint axis="0 0 1" name="secondary_1" type="hinge"/>
+        <inertial pos="-4.63795e-05 7.93028e-05 -0.00635" mass="0.00165611" fullinertia="3.8828e-08 3.9147e-08 3.3455e-08 -2.84e-10 0 -0"/>
+        <!-- Part small_pinion -->
+        <geom type="mesh" class="visual" pos="-0 -0 -0.00635" quat="0.707107 0.707107 -0 0" mesh="small_pinion" material="small_pinion_material"/>
+        <geom type="mesh" class="collision" pos="-0 -0 -0.00635" quat="0.707107 0.707107 -0 0" mesh="small_pinion" material="small_pinion_material"/>
+      </body>
+      <!-- Link rack_2 -->
+      <body name="rack_2" pos="-0.0584235 0.0196261 0.0744795" quat="0.499992 -0.499992 -0.500008 0.500008">
+        <!-- Joint from body to rack_2 -->
+        <joint axis="0 0 1" name="upper_rack" type="slide" range="-0.149860317463 0.002539682537"/>
+        <inertial pos="-0 -0 -0.0508" mass="0.0172392" fullinertia="1.50611e-05 1.50611e-05 4.63418e-07 -0 0 -0"/>
+        <!-- Part rack_2 -->
+        <geom type="mesh" class="visual" pos="-0 0 -0.0508" quat="1 -0 -0 -0" mesh="rack" material="rack_material"/>
+        <geom type="mesh" class="collision" pos="-0 0 -0.0508" quat="1 -0 -0 -0" mesh="rack" material="rack_material"/>
+      </body>
+      <!-- Link small_pinion_2 -->
+      <body name="small_pinion_2" pos="-0.0490326 -0.012894 0.0554295" quat="3.74e-10 0.670871 0.741574 -4.04e-10">
+        <!-- Joint from body to small_pinion_2 -->
+        <joint axis="0 0 1" name="secondary_2" type="hinge"/>
+        <inertial pos="-4.63795e-05 7.93028e-05 -0.00635" mass="0.00165611" fullinertia="3.8828e-08 3.9147e-08 3.3455e-08 -2.84e-10 -0 0"/>
+        <!-- Part small_pinion_2 -->
+        <geom type="mesh" class="visual" pos="-0 0 -0.00635" quat="0.707107 0.707107 -0 0" mesh="small_pinion" material="small_pinion_material"/>
+        <geom type="mesh" class="collision" pos="-0 0 -0.00635" quat="0.707107 0.707107 -0 0" mesh="small_pinion" material="small_pinion_material"/>
+      </body>
+    </body>
+  </worldbody>
+  <asset>
+    <mesh file="body.stl"/>
+    <mesh file="pinion.stl"/>
+    <mesh file="rack.stl"/>
+    <mesh file="small_pinion.stl"/>
+    <material name="body_material" rgba="0.615686 0.811765 0.929412 1"/>
+    <material name="pinion_material" rgba="0.615686 0.811765 0.929412 1"/>
+    <material name="rack_material" rgba="0.615686 0.811765 0.929412 1"/>
+    <material name="small_pinion_material" rgba="0.615686 0.811765 0.929412 1"/>
+  </asset>
+  <actuator>
+    <position class="test_export_relations_patterns2" name="pinion" joint="pinion"/>
+  </actuator>
+  <equality>
+    <joint joint1="rack" joint2="pinion" polycoef="0 -0.025396825368 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="secondary_1" joint2="pinion" polycoef="0 -2.0 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="upper_rack" joint2="pinion" polycoef="0 -0.050793650736 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="secondary_2" joint2="pinion" polycoef="0 -2.0 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+  </equality>
+</mujoco>
