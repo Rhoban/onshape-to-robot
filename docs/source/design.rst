@@ -68,6 +68,27 @@ The ``<1>`` suffix is dropped.
 
 .. _dof-names:
 
+Patterns
+--------
+
+The copies made by an assembly pattern (linear or circular) don't need any mate. They are placed relatively to
+the *reference* of the pattern (the edge, face or mate connector giving its direction or axis):
+
+* What is rigidly attached to the part carrying the reference in the original instance is attached the same way in
+  its copies. For example, brackets copied along an edge of the body belong to the link of the body, and screws
+  copied around the axis of a wheel belong to the wheel.
+* An articulated sub-assembly can be copied too, for example a leg around the axis of the body: each copy has its own
+  joints.
+* If the original instance moves relatively to the reference (for example a wheel with a ``dof_wheel`` mate, copied
+  along the body), each copy makes the same motion *at its own place* in Onshape. It thus has its own joint. They are
+  numbered after the instances, like the DOFs of repeated sub-assemblies: ``wheel_1``, ``wheel_2``, ``wheel_3``...,
+  including the original one (see :ref:`below <duplicated-joint-names>` to choose other names). If a relation drives
+  the original joint, it also drives the copies. Otherwise, they are independent.
+
+If a copy can't be attached to the robot this way, a warning is printed: give it its own mates.
+
+.. _duplicated-joint-names:
+
 Duplicated and custom joint names
 ---------------------------------
 

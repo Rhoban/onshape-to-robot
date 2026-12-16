@@ -70,6 +70,11 @@ class DOF:
         # the DOF is inverted (dof_..._inv), for the relations
         self.feature_id: str | None = None
         self.inverted: bool = False
+        # For the copies made by a pattern: the DOF of the seed
+        self.copy_of: DOF | None = None
+        # For these copies and their seed: path of the patterned instance, whose
+        # "<n>" numbers the DOF
+        self.pattern_path: list[str] | None = None
         self.axis: np.ndarray = axis
 
     def flip(self, flip_limits: bool = True):
@@ -79,6 +84,21 @@ class DOF:
         # Flipping the joint around X axis
         flip = np.array([[1, 0, 0], [0, -1, 0], [0, 0, -1]])
         self.T_world_mate[:3, :3] = self.T_world_mate[:3, :3] @ flip
+
+    def same_motion(self, T: np.ndarray) -> bool:
+        """
+        Whether moving the DOF by a transform (in the world) gives the same
+        motion, e.g. turning a revolute joint around its own axis
+        """
+        if self.joint_type in (Joint.FIXED, Joint.BALL):
+            return self.joint_type == Joint.FIXED or np.allclose(
+                (T @ self.T_world_mate)[:3, 3], self.T_world_mate[:3, 3], atol=1e-6
+            )
+        T_mate = np.linalg.inv(self.T_world_mate) @ T @ self.T_world_mate
+        same_axis = np.allclose(T_mate[:3, 2], [0, 0, 1], atol=1e-6)
+        if self.joint_type == Joint.PRISMATIC:
+            return same_axis
+        return same_axis and np.allclose(T_mate[:2, 3], 0, atol=1e-6)
 
     def other_body(self, body_id: int):
         if body_id == self.body1_id:
@@ -386,7 +406,9 @@ class Assembly:
 
         The API doesn't expose the lock on the instance, but the mate values of
         a locked instance are missing from the root assembly's mate values
-        (they are listed with their ownerOccurrencePath otherwise).
+        (they are listed with their ownerOccurrencePath otherwise). The copies
+        made by a pattern never have mate values: they are locked if their
+        seed is.
         """
         values = (self.matevalues or {}).get("mateValues") or []
         if not values:
@@ -417,13 +439,37 @@ class Assembly:
                 for feature in subassembly.get("features", [])
             )
 
+        seeds = {
+            copy_id: seed
+            for assembly in [
+                self.assembly_data["rootAssembly"],
+                *subassemblies.values(),
+            ]
+            for pattern in assembly.get("patterns", [])
+            if not pattern.get("suppressed")
+            for seed, copy_ids in pattern["seedToPatternInstances"].items()
+            for copy_id in copy_ids
+        }
+
+        def seed_path(path: tuple[str, ...]) -> tuple[str, ...]:
+            path = list(path)
+            for depth, instance_id in enumerate(path):
+                # The seed can itself be the copy of another pattern
+                visited = set()
+                while instance_id in seeds and instance_id not in visited:
+                    visited.add(instance_id)
+                    instance_id = seeds[instance_id]
+                path[depth] = instance_id
+            return tuple(path)
+
         owners = [tuple(value.get("ownerOccurrencePath") or []) for value in values]
         for path in sorted(self.articulated_paths, key=len):
             if path not in self.articulated_paths:
                 continue
             if not has_valued_dof(subassemblies[path]):
                 continue
-            if not any(owner[: len(path)] == path for owner in owners):
+            seed = seed_path(path)
+            if not any(owner[: len(seed)] == seed for owner in owners):
                 locked = {
                     other
                     for other in self.articulated_paths
@@ -633,6 +679,10 @@ class Assembly:
             if dof.body2_id == body2_id:
                 dof.body2_id = body1_id
 
+        for frame in self.frames:
+            if frame.body_id == body2_id:
+                frame.body_id = body1_id
+
     def merge_bodies(self, occurrence_A: str, occurrence_B: str):
         # Ensure occurrences are body
         if occurrence_A not in self.instance_body:
@@ -643,6 +693,245 @@ class Assembly:
         self.merge_body_ids(
             self.instance_body[occurrence_A], self.instance_body[occurrence_B]
         )
+
+    def _pattern_copies(self):
+        """
+        Yield (pattern, reference paths, seed path, copy path) for the copies
+        made by the assembly patterns (linear or circular) that are not all in
+        the same body as their seed.
+
+        Onshape places the copies relatively to the reference of the pattern
+        (its direction or axis, e.g. an edge of a part), not to the seed: when
+        the seed moves, each copy makes the same motion at its own place. The
+        reference paths are the occurrences carrying this reference.
+        """
+        assemblies = [([], self.assembly_data["rootAssembly"])] + [
+            (path, subassembly)
+            for path, subassembly, _ in self.subassembly_instances
+            if self.contains_articulated(path)
+        ]
+        for prefix, assembly in assemblies:
+            for pattern in assembly.get("patterns", []):
+                if pattern.get("suppressed"):
+                    continue
+                copies = [
+                    (prefix + [seed], prefix + [copy_id])
+                    for seed, copy_ids in pattern["seedToPatternInstances"].items()
+                    for copy_id in copy_ids
+                    if tuple(prefix + [seed]) in self.occurrences
+                    and tuple(prefix + [copy_id]) in self.occurrences
+                ]
+                # Reading the reference can cost a request: only when needed
+                if all(
+                    self._body_key_for_path(seed) == self._body_key_for_path(copy_path)
+                    or self._occurrence_body(seed) is None
+                    or self._occurrence_body(seed) == self._occurrence_body(copy_path)
+                    for seed, copy_path in copies
+                ):
+                    continue
+                references = self._pattern_references(prefix, assembly, pattern)
+                for seed, copy_path in copies:
+                    yield pattern, references, seed, copy_path
+
+    def _pattern_references(
+        self, prefix: list[str], assembly: dict, pattern: dict
+    ) -> list[list[str]]:
+        """
+        Occurrences carrying the direction(s) or the axis of a pattern. If it
+        is not carried by a part (e.g. the origin of the assembly), this is the
+        part fixed in the assembly, or its first one.
+        """
+        features = self.features
+        if prefix:
+            wmv, element_version_id = self._subassembly_context(assembly)
+            features = self.client.get_features(
+                assembly["documentId"],
+                element_version_id,
+                assembly["elementId"],
+                wmv=wmv,
+                configuration=assembly["configuration"],
+            )
+        connectors = {
+            feature["id"]: feature["featureData"]["occurrence"]
+            for feature in assembly.get("features", [])
+            if feature["featureType"] == "mateConnector"
+        }
+
+        references = []
+        for feature in features["features"]:
+            # The pattern ids of the assembly definition are not feature ids: a
+            # pattern is recognized by its name and its seeds
+            if feature["message"].get("name") != pattern["name"]:
+                continue
+            parameters = {
+                parameter["message"]["parameterId"]: parameter["message"]
+                for parameter in feature["message"]["parameters"]
+            }
+            seeds = {
+                tuple(query["message"].get("path", []))
+                for query in parameters.get("seeds", {}).get("queries", [])
+            }
+            if seeds != {(seed,) for seed in pattern["seedToPatternInstances"]}:
+                continue
+            names = ["axis"] if pattern.get("type") == "CIRCULAR" else ["direction"]
+            for index in 2, 3:
+                if parameters.get(f"enableDirection{index}", {}).get("value"):
+                    names.append(f"direction{index}")
+            for name in names:
+                for query in parameters.get(name, {}).get("queries", []):
+                    path = query["message"].get("path") or connectors.get(
+                        query["message"].get("featureId"), []
+                    )
+                    if path:
+                        references.append(prefix + path)
+        return references or [prefix + self._base_path(prefix, assembly)]
+
+    def _base_path(self, prefix: list[str], assembly: dict) -> list[str]:
+        """Path, in an assembly, of its fixed instance (or of its first one)"""
+        active = [i["id"] for i in assembly["instances"] if self.is_active_instance(i)]
+        if prefix:
+            fixed_ids = self._fixed_instance_ids(assembly)
+        else:
+            fixed_ids = {
+                path[0]
+                for path, occurrence in self.occurrences.items()
+                if len(path) == 1 and occurrence.get("fixed")
+            }
+        return [next((i for i in active if i in fixed_ids), active[0])]
+
+    def _common_body(self, paths: list[list[str]]) -> int | None:
+        """The body of all these occurrences, None if there are several"""
+        bodies = {self._occurrence_body(path) for path in paths}
+        return bodies.pop() if len(bodies) == 1 else None
+
+    def _dofs_between(self, body1_id: int, body2_id: int) -> list[DOF] | None:
+        """DOFs connecting two bodies ([] for the same body), None if there are not"""
+        exploring, visited = [(body1_id, [])], set()
+        while exploring:
+            current, path = exploring.pop()
+            if current == body2_id:
+                return path
+            if current in visited:
+                continue
+            visited.add(current)
+            for dof in self.dofs:
+                if current in (dof.body1_id, dof.body2_id):
+                    exploring.append((dof.other_body(current), path + [dof]))
+        return None
+
+    def _attach_pattern_copies(self) -> None:
+        """
+        Attach the copies made by assembly patterns, which have no mate: what
+        is rigidly attached to the reference of the pattern in the seed (e.g. a
+        bracket of the body, or the hip of a leg sub-assembly) is attached the
+        same way in the copies.
+        """
+        for _, references, seed, copy_path in list(self._pattern_copies()):
+            # The seed itself, or its children if it is an articulated sub-assembly
+            for path in list(self.occurrences):
+                if list(path[: len(seed)]) != seed:
+                    continue
+                # The merges can change the body ids
+                reference = self._common_body(references)
+                if reference is None or reference == INSTANCE_IGNORE:
+                    break
+                if self.instance_body.get(self._path_key(list(path))) != reference:
+                    continue
+                key = self._path_key(copy_path + list(path[len(seed) :]))
+                if key not in self.instance_body:
+                    self.make_body(key)
+                body_id = self.instance_body[key]
+                if (
+                    body_id != INSTANCE_IGNORE
+                    and self._dofs_between(body_id, reference) is None
+                ):
+                    self.merge_body_ids(body_id, reference)
+
+    def _process_moving_pattern_copies(self) -> None:
+        """
+        Copies whose seed moves relatively to the reference of the pattern: as
+        in Onshape, they make the same motion at their own place, so they get a
+        copy of the DOF of the seed. But if the pattern doesn't change this
+        motion (e.g. the screws of a wheel, copied around the axis of the
+        wheel), they are rigidly attached to the seed.
+        """
+        for pattern, references, seed, copy_path in list(self._pattern_copies()):
+            T_copy_seed = self.get_occurrence_transform(copy_path) @ np.linalg.inv(
+                self.get_occurrence_transform(seed)
+            )
+            # The seed itself, or its children if it is an articulated sub-assembly
+            for path in list(self.occurrences):
+                key = self._path_key(list(path))
+                copy_key = self._path_key(copy_path + list(path[len(seed) :]))
+                if (
+                    list(path[: len(seed)]) != seed
+                    or key not in self.instance_body
+                    or copy_key not in self.instance_body
+                ):
+                    continue
+                seed_body = self.instance_body[key]
+                copy_body = self.instance_body[copy_key]
+                reference = self._common_body(references)
+                if (
+                    reference is None
+                    or INSTANCE_IGNORE in (seed_body, copy_body, reference)
+                    or self._dofs_between(copy_body, reference) is not None
+                ):
+                    continue
+                dofs = self._dofs_between(seed_body, reference)
+                if not dofs:
+                    continue
+                if all(dof.same_motion(T_copy_seed) for dof in dofs):
+                    self.merge_body_ids(copy_body, seed_body)
+                elif len(dofs) == 1:
+                    new_dof = self._copy_dof(dofs[0], seed_body, copy_body, T_copy_seed)
+                    new_dof.pattern_path = copy_path
+                    if dofs[0].pattern_path is None:
+                        dofs[0].pattern_path = seed
+                    name = self.get_occurrence(copy_path)["instance"]["name"]
+                    print(
+                        success(
+                            f"+ Found DOF: {new_dof.name} ({new_dof.joint_type}) of"
+                            f" {name}, copied by {pattern['name']}"
+                        )
+                    )
+
+            copy_body = self._occurrence_body(copy_path)
+            seed_body = self._occurrence_body(seed)
+            if (
+                INSTANCE_IGNORE not in (seed_body, copy_body)
+                and self._dofs_between(seed_body, copy_body) is None
+            ):
+                print(
+                    warning(
+                        f"WARNING: {self.get_occurrence(copy_path)['instance']['name']},"
+                        f" copied by {pattern['name']}, can't be attached to the robot."
+                        " Give it its own mates"
+                    )
+                )
+
+    def _copy_dof(
+        self,
+        dof: DOF,
+        seed_body: int,
+        copy_body: int,
+        T_copy_seed: np.ndarray,
+    ) -> DOF:
+        """Add the DOF of a pattern copy, from the one of its seed"""
+        new_dof = DOF(
+            copy_body if dof.body1_id == seed_body else dof.body1_id,
+            copy_body if dof.body2_id == seed_body else dof.body2_id,
+            dof.name,
+            dof.joint_type,
+            T_copy_seed @ dof.T_world_mate,
+            dof.limits,
+            dof.axis.copy(),
+        )
+        new_dof.source_path = dof.source_path
+        new_dof.inverted = dof.inverted
+        new_dof.copy_of = dof
+        self.dofs.append(new_dof)
+        return new_dof
 
     def _merge_articulated_wrappers(self) -> None:
         """Attach each articulated assembly wrapper to its base child body."""
@@ -849,6 +1138,7 @@ class Assembly:
 
                 self.merge_bodies(occurrence_A, occurrence_B)
 
+        self._attach_pattern_copies()
         self._merge_articulated_wrappers()
 
         # Processing frame mates
@@ -908,61 +1198,70 @@ class Assembly:
             ):
                 self.make_body(instance["id"])
 
+        # Again, now that every instance has a body
+        self._attach_pattern_copies()
+        self._process_moving_pattern_copies()
+
         self._drop_empty_wrapper_instances()
 
         # Processing loop closing frames
-        for data, occurrence_A, occurrence_B in self.feature_mating_two_occurrences():
+        closing_mates = [
+            data
+            for data, _, _ in self.feature_mating_two_occurrences()
+            if data["name"].startswith("closing_")
+        ]
+        closing_names = self._unique_closing_names(closing_mates)
+        for data, closing_name in zip(closing_mates, closing_names):
             is_hinge_closure = data["mateType"] == "REVOLUTE"
 
-            if data["name"].startswith("closing_"):
-                for k in 0, 1:
-                    mated_entity = data["matedEntities"][k]
-                    occ_path = mated_entity["matedOccurrence"]
-                    body_id = self._occurrence_body(occ_path)
+            for k in 0, 1:
+                mated_entity = data["matedEntities"][k]
+                occ_path = mated_entity["matedOccurrence"]
+                body_id = self._occurrence_body(occ_path)
 
-                    T_world_part = self.get_occurrence_transform(occ_path)
-                    T_part_mate = self.get_mate_transform(mated_entity)
-                    T_world_mate = T_world_part @ T_part_mate
+                T_world_part = self.get_occurrence_transform(occ_path)
+                T_part_mate = self.get_mate_transform(mated_entity)
+                T_world_mate = T_world_part @ T_part_mate
 
+                self.frames.append(
+                    Frame(
+                        body_id,
+                        f"{closing_name}_{k+1}",
+                        T_world_mate,
+                    )
+                )
+
+                if is_hinge_closure:
                     self.frames.append(
                         Frame(
                             body_id,
-                            f"{data['name']}_{k+1}",
-                            T_world_mate,
+                            f"{closing_name}_{k+1}_z",
+                            T_world_mate @ self.translation(0, 0, 0.1),
                         )
                     )
 
-                    if is_hinge_closure:
-                        self.frames.append(
-                            Frame(
-                                body_id,
-                                f"{data['name']}_{k+1}_z",
-                                T_world_mate @ self.translation(0, 0, 0.1),
-                            )
-                        )
+            closure_types = {
+                "FASTENED": "fixed",
+                "REVOLUTE": "revolute",
+                "BALL": "ball",
+                "SLIDER": "slider",
+            }
 
-                closure_types = {
-                    "FASTENED": "fixed",
-                    "REVOLUTE": "revolute",
-                    "BALL": "ball",
-                    "SLIDER": "slider",
-                }
-
+            self.closures.append(
+                [
+                    closure_types.get(data["mateType"], "unknown"),
+                    f"{closing_name}_1",
+                    f"{closing_name}_2",
+                ]
+            )
+            if is_hinge_closure:
                 self.closures.append(
                     [
                         closure_types.get(data["mateType"], "unknown"),
-                        f"{data['name']}_1",
-                        f"{data['name']}_2",
+                        f"{closing_name}_1_z",
+                        f"{closing_name}_2_z",
                     ]
                 )
-                if is_hinge_closure:
-                    self.closures.append(
-                        [
-                            closure_types.get(data["mateType"], "unknown"),
-                            f"{data['name']}_1_z",
-                            f"{data['name']}_2_z",
-                        ]
-                    )
 
         # Search for mate connector named "link_..." to override link names
         for feature in self.assembly_data["rootAssembly"]["features"]:
@@ -1225,6 +1524,12 @@ class Assembly:
             )
 
         self.orient_relations()
+
+        # The copies made by a pattern are driven like their seed
+        for dof in self.dofs:
+            if dof.copy_of in self.relations:
+                self.relations[dof] = list(self.relations[dof.copy_of])
+
         self.flatten_relations()
 
     def orient_relations(self):
@@ -1464,13 +1769,39 @@ class Assembly:
         # Onshape's unchecked direction couples opposite signs.
         return multiplier if reverse else -multiplier
 
+    def _unique_closing_names(self, mates: list[dict]) -> list[str]:
+        """
+        Names of the closing_ mates, numbered like the DOFs when they are
+        duplicated (e.g. a sub-assembly with a closed loop, instantiated
+        several times): the names of their frames have to be unique.
+        """
+        names = [data["name"] for data in mates]
+        groups: dict[str, list[int]] = {}
+        for index, name in enumerate(names):
+            groups.setdefault(name, []).append(index)
+
+        for name, group in groups.items():
+            if len(group) < 2:
+                continue
+            paths = [mates[index].get("_path") for index in group]
+            for index, suffix in zip(group, self._instance_number_suffixes(paths)):
+                names[index] = f"{name}_{suffix}"
+                print(
+                    info(
+                        f"* Several closing mates are named {name}, renaming one to {names[index]}"
+                    )
+                )
+        return names
+
     def _duplicate_suffixes(self, group: list[DOF]) -> list[str]:
         """
         Suffixes telling apart DOFs that share a name: the "<n>" of the
         instances they come from, at the levels where they differ (Leg <4>
         gives "4"), or 1, 2, 3, ... in the order found if that doesn't work.
         """
-        return self._instance_number_suffixes([dof.source_path for dof in group])
+        return self._instance_number_suffixes(
+            [dof.pattern_path or dof.source_path for dof in group]
+        )
 
     def _instance_number_suffixes(self, paths: list[list[str] | None]) -> list[str]:
         """

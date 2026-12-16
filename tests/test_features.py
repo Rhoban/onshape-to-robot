@@ -508,6 +508,61 @@ def test_relations_of_subassemblies(tmp_path):
     load_mujoco(path)
 
 
+def test_closing_mates_of_repeated_subassemblies(tmp_path):
+    """
+    A sub-assembly with a closed loop, instantiated twice: the frames of the
+    closing mates are numbered after the instance (they had the same names,
+    which MuJoCo refuses). Here, a closing_ mate is added to the recorded
+    "relations-subassemblies", at the place of its dof_secondary.
+    """
+    import copy
+    import json
+    from unittest import mock
+
+    from onshape_replay import Cassette, FakeResponse
+
+    get = Cassette.get
+
+    def with_closing_mate(self, key):
+        answer = get(self, key)
+        if "includeMateFeatures" not in key:
+            return answer
+        assembly = answer.json()
+        features = assembly["subAssemblies"][0]["features"]
+        mate = next(
+            feature
+            for feature in features
+            if feature["featureData"].get("name") == "dof_secondary"
+        )
+        closing = copy.deepcopy(mate)
+        closing["id"] = "closing"
+        closing["featureData"]["name"] = "closing_loop"
+        features.append(closing)
+        return FakeResponse(200, json.dumps(assembly).encode())
+
+    with mock.patch.object(Cassette, "get", with_closing_mate):
+        path = export(tmp_path, "relations-subassemblies", "mujoco")
+    connects = [
+        (connect.get("site1"), connect.get("site2"))
+        for connect in ET.parse(path).getroot().iter("connect")
+    ]
+    assert connects == [
+        (f"closing_robot_loop_{n}_1{z}", f"closing_robot_loop_{n}_2{z}")
+        for n in (1, 2)
+        for z in ("", "_z")
+    ]
+    # Each loop is closed inside its own robot: both sites are at the same place
+    model = load_mujoco(path)
+    if model is not None:
+        import mujoco
+
+        data = mujoco.MjData(model)
+        mujoco.mj_kinematics(model, data)
+        for site1, site2 in connects:
+            distance = data.site(site1).xpos - data.site(site2).xpos
+            assert np.abs(distance).max() < 1e-4
+
+
 def test_relation_of_the_root_between_subassemblies():
     """
     A relation of the root assembly can relate mates of sub-assemblies (their
