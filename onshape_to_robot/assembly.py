@@ -911,58 +911,63 @@ class Assembly:
         self._drop_empty_wrapper_instances()
 
         # Processing loop closing frames
-        for data, occurrence_A, occurrence_B in self.feature_mating_two_occurrences():
+        closing_mates = [
+            data
+            for data, _, _ in self.feature_mating_two_occurrences()
+            if data["name"].startswith("closing_")
+        ]
+        closing_names = self._unique_closing_names(closing_mates)
+        for data, closing_name in zip(closing_mates, closing_names):
             is_hinge_closure = data["mateType"] == "REVOLUTE"
 
-            if data["name"].startswith("closing_"):
-                for k in 0, 1:
-                    mated_entity = data["matedEntities"][k]
-                    occ_path = mated_entity["matedOccurrence"]
-                    body_id = self._occurrence_body(occ_path)
+            for k in 0, 1:
+                mated_entity = data["matedEntities"][k]
+                occ_path = mated_entity["matedOccurrence"]
+                body_id = self._occurrence_body(occ_path)
 
-                    T_world_part = self.get_occurrence_transform(occ_path)
-                    T_part_mate = self.get_mate_transform(mated_entity)
-                    T_world_mate = T_world_part @ T_part_mate
+                T_world_part = self.get_occurrence_transform(occ_path)
+                T_part_mate = self.get_mate_transform(mated_entity)
+                T_world_mate = T_world_part @ T_part_mate
 
+                self.frames.append(
+                    Frame(
+                        body_id,
+                        f"{closing_name}_{k+1}",
+                        T_world_mate,
+                    )
+                )
+
+                if is_hinge_closure:
                     self.frames.append(
                         Frame(
                             body_id,
-                            f"{data['name']}_{k+1}",
-                            T_world_mate,
+                            f"{closing_name}_{k+1}_z",
+                            T_world_mate @ self.translation(0, 0, 0.1),
                         )
                     )
 
-                    if is_hinge_closure:
-                        self.frames.append(
-                            Frame(
-                                body_id,
-                                f"{data['name']}_{k+1}_z",
-                                T_world_mate @ self.translation(0, 0, 0.1),
-                            )
-                        )
+            closure_types = {
+                "FASTENED": "fixed",
+                "REVOLUTE": "revolute",
+                "BALL": "ball",
+                "SLIDER": "slider",
+            }
 
-                closure_types = {
-                    "FASTENED": "fixed",
-                    "REVOLUTE": "revolute",
-                    "BALL": "ball",
-                    "SLIDER": "slider",
-                }
-
+            self.closures.append(
+                [
+                    closure_types.get(data["mateType"], "unknown"),
+                    f"{closing_name}_1",
+                    f"{closing_name}_2",
+                ]
+            )
+            if is_hinge_closure:
                 self.closures.append(
                     [
                         closure_types.get(data["mateType"], "unknown"),
-                        f"{data['name']}_1",
-                        f"{data['name']}_2",
+                        f"{closing_name}_1_z",
+                        f"{closing_name}_2_z",
                     ]
                 )
-                if is_hinge_closure:
-                    self.closures.append(
-                        [
-                            closure_types.get(data["mateType"], "unknown"),
-                            f"{data['name']}_1_z",
-                            f"{data['name']}_2_z",
-                        ]
-                    )
 
         # Search for mate connector named "link_..." to override link names
         for feature in self.assembly_data["rootAssembly"]["features"]:
@@ -1463,6 +1468,30 @@ class Assembly:
 
         # Onshape's unchecked direction couples opposite signs.
         return multiplier if reverse else -multiplier
+
+    def _unique_closing_names(self, mates: list[dict]) -> list[str]:
+        """
+        Names of the closing_ mates, numbered like the DOFs when they are
+        duplicated (e.g. a sub-assembly with a closed loop, instantiated
+        several times): the names of their frames have to be unique.
+        """
+        names = [data["name"] for data in mates]
+        groups: dict[str, list[int]] = {}
+        for index, name in enumerate(names):
+            groups.setdefault(name, []).append(index)
+
+        for name, group in groups.items():
+            if len(group) < 2:
+                continue
+            paths = [mates[index].get("_path") for index in group]
+            for index, suffix in zip(group, self._instance_number_suffixes(paths)):
+                names[index] = f"{name}_{suffix}"
+                print(
+                    info(
+                        f"* Several closing mates are named {name}, renaming one to {names[index]}"
+                    )
+                )
+        return names
 
     def _duplicate_suffixes(self, group: list[DOF]) -> list[str]:
         """
