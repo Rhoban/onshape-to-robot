@@ -1029,7 +1029,8 @@ class Assembly:
         for data, occurrence_A, occurrence_B in self.feature_mating_two_occurrences():
             if data["name"].startswith("dof_"):
                 name, data["inverted"] = self.parse_dof_name(data["name"])
-                parts = name.split("_")
+                # The _continuous suffix is not in the name of the DOF
+                parts = data["name"].split("_")
 
                 if name == "":
                     raise Exception(
@@ -1461,11 +1462,16 @@ class Assembly:
     def parse_dof_name(mate_name: str) -> tuple[str, bool]:
         """
         Name of the DOF of a dof_ mate, without its dof_ prefix and its
-        _inv / _inverted suffix, and whether it is inverted
+        _inv / _inverted and _continuous suffixes (in any order), and whether
+        it is inverted
         """
         parts = mate_name.split("_")[1:]
-        inverted = len(parts) > 0 and parts[-1] in ("inv", "inverted")
-        if inverted:
+        inverted = False
+        while parts:
+            if not inverted and parts[-1] in ("inv", "inverted"):
+                inverted = True
+            elif len(parts) == 1 or parts[-1] != "continuous":
+                break
             del parts[-1]
         return "_".join(parts), inverted
 
