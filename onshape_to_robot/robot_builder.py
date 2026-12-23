@@ -329,6 +329,8 @@ class RobotBuilder:
         """
         if self.config.color is not None:
             color = np.array(self.config.color)
+            if len(color) == 3:
+                color = np.append(color, 1.0)
         else:
             if metadata is None:
                 metadata = self.get_metadata(instance)

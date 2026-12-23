@@ -72,6 +72,14 @@ def test_color(tmp_path):
     assert colors == {"1 0 0 1"}
 
 
+@pytest.mark.parametrize("output_format", ["urdf", "sdf", "mujoco"])
+def test_color_without_alpha(tmp_path, output_format):
+    path = export(tmp_path, "quadruped", output_format, color=[1, 0, 0])
+    text = path.read_text(encoding="utf-8")
+    colors = set(re.findall(r'(?:rgba="|<diffuse>)([^"<]*)', text))
+    assert colors == {"1 0 0 1"}
+
+
 def test_no_dynamics(tmp_path):
     root = urdf(export(tmp_path, "quadruped", "urdf", no_dynamics=True))
     assert set(link_masses(root).values()) == {0.0}
