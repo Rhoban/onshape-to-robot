@@ -283,7 +283,7 @@ In pyBullet, this will result in static object (think of some environment for ex
 ``color`` *(default: None)*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Can override the color for parts (should be an array: ``[r, g, b]`` with numbers from 0 to 1)
+Can override the color for parts (should be an array: ``[r, g, b]`` or ``[r, g, b, a]`` with numbers from 0 to 1, the alpha ``a`` defaults to 1)
 
 ``include_configuration_suffix`` *(default: true)*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
