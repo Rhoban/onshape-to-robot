@@ -363,14 +363,17 @@ def test_configured_limit_not_found():
         )
 
 
-def test_continuous_joint_ignores_limits(tmp_path):
-    """dof_l1_r1 of megabot has limits enabled, renamed as a wheel"""
+@pytest.mark.parametrize(
+    "suffix, joint_name", [("wheel", "l1_r1_wheel"), ("continuous", "l1_r1")]
+)
+def test_continuous_joint_ignores_limits(tmp_path, suffix, joint_name):
+    """dof_l1_r1 of megabot has limits enabled, renamed as a continuous joint"""
     from onshape_to_robot.onshape_api.client import Client
 
     def renaming(method):
         def wrapper(*args, **kwargs):
             text = json.dumps(method(*args, **kwargs))
-            return json.loads(text.replace('dof_l1_r1"', 'dof_l1_r1_wheel"'))
+            return json.loads(text.replace('dof_l1_r1"', f'dof_l1_r1_{suffix}"'))
 
         return wrapper
 
@@ -382,9 +385,31 @@ def test_continuous_joint_ignores_limits(tmp_path):
         run_cli("megabot", tmp_path / "megabot", {"output_format": "mujoco"})
 
     text = (tmp_path / "megabot" / "robot.xml").read_text()
-    joint = re.search(r'<joint [^>]*name="l1_r1_wheel"[^>]*>', text).group(0)
+    joint = re.search(rf'<joint [^>]*name="{joint_name}"[^>]*>', text).group(0)
     assert 'type="hinge"' in joint and "range=" not in joint
     load_mujoco(tmp_path / "megabot" / "robot.xml")
+
+
+@pytest.mark.parametrize(
+    "mate_name, expected",
+    [
+        ("dof_wrist", ("wrist", False)),
+        ("dof_wrist_continuous", ("wrist", False)),
+        ("dof_wrist_continuous_inv", ("wrist", True)),
+        ("dof_wrist_inverted_continuous", ("wrist", True)),
+        # Only a suffix is removed, and never the whole name
+        ("dof_continuous_wrist", ("continuous_wrist", False)),
+        ("dof_continuous", ("continuous", False)),
+        ("dof_continuous_inv", ("continuous", True)),
+        # wheel is a part of the name
+        ("dof_left_wheel", ("left_wheel", False)),
+    ],
+)
+def test_dof_name_suffixes(mate_name, expected):
+    """The _continuous suffix was kept in the name, unlike _inv (#224)"""
+    from onshape_to_robot.assembly import Assembly
+
+    assert Assembly.parse_dof_name(mate_name) == expected
 
 
 # ------------------------------------------------------------------- processors
