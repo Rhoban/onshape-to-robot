@@ -548,6 +548,33 @@ def test_api_error_exit_code():
     assert error.value.code not in (None, 0)
 
 
+def test_api_retries_after_rate_limit():
+    from onshape_to_robot.onshape_api.onshape import Onshape
+
+    onshape = Onshape.__new__(Onshape)
+    onshape._url, onshape._logging = "https://example.com", False
+    headers = []
+
+    def make_headers(*args, **kwargs):
+        headers.append({})
+        return headers[-1]
+
+    onshape._make_headers = make_headers
+    limited = mock.Mock(status_code=429, headers={"Retry-After": "3"})
+    success = mock.Mock(status_code=200, headers={}, text="ok")
+
+    with (
+        mock.patch("requests.request", side_effect=[limited, success]) as request,
+        mock.patch("onshape_to_robot.onshape_api.onshape.time.sleep") as sleep,
+    ):
+        response = onshape.request("get", "/api/x")
+
+    assert response is success
+    assert request.call_count == 2
+    assert len(headers) == 2
+    sleep.assert_called_once_with(3)
+
+
 def test_credentials_in_config_json(tmp_path, monkeypatch):
     from onshape_to_robot.onshape_api.onshape import Onshape
 
