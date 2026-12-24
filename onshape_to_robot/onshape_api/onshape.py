@@ -17,10 +17,14 @@ import hashlib
 import base64
 import urllib
 import datetime
+import email.utils
 import requests
+import time
 from colorama import Fore, Back, Style
 from urllib.parse import urlparse
 from urllib.parse import parse_qs
+
+MAX_RATE_LIMIT_RETRIES = 5
 
 __all__ = [
     'Onshape'
@@ -186,6 +190,22 @@ class Onshape():
 
         return req_headers
 
+    @staticmethod
+    def _retry_after_seconds(value, retry_count):
+        if value:
+            try:
+                return max(0, float(value))
+            except ValueError:
+                try:
+                    retry_at = email.utils.parsedate_to_datetime(value)
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=datetime.timezone.utc)
+                    now = datetime.datetime.now(datetime.timezone.utc)
+                    return max(0, (retry_at - now).total_seconds())
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        return 2 ** retry_count
+
     def request(self, method, path, query={}, headers={}, body={}, base_url=None):
         '''
         Issues a request to Onshape
@@ -202,20 +222,36 @@ class Onshape():
             - requests.Response: Object containing the response from Onshape
         '''
 
-        req_headers = self._make_headers(method, path, query, headers)
         if base_url is None:
             base_url = self._url
         url = base_url + path + '?' + urllib.parse.urlencode(query)
 
-        if self._logging:
-            utils.log(body)
-            utils.log(req_headers)
-            utils.log('request url: ' + url)
-
         # only parse as json string if we have to
         body = json.dumps(body) if type(body) == dict else body
 
-        res = requests.request(method, url, headers=req_headers, data=body, allow_redirects=False, stream=True)
+        retry_count = 0
+        while True:
+            req_headers = self._make_headers(method, path, query, headers)
+
+            if self._logging:
+                utils.log(body)
+                utils.log(req_headers)
+                utils.log('request url: ' + url)
+
+            res = requests.request(method, url, headers=req_headers, data=body, allow_redirects=False, stream=True)
+            if res.status_code != 429 or retry_count >= MAX_RATE_LIMIT_RETRIES:
+                break
+
+            delay = self._retry_after_seconds(
+                res.headers.get('Retry-After'), retry_count
+            )
+            if self._logging:
+                utils.log(
+                    'request rate limited; retrying in %s seconds' % delay,
+                    level=1,
+                )
+            time.sleep(delay)
+            retry_count += 1
 
         if res.status_code == 307:
             location = urlparse(res.headers["Location"])
