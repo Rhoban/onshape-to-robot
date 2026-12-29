@@ -18,6 +18,7 @@ import base64
 import urllib
 import datetime
 import email.utils
+import math
 import requests
 import time
 from colorama import Fore, Back, Style
@@ -25,6 +26,9 @@ from urllib.parse import urlparse
 from urllib.parse import parse_qs
 
 MAX_RATE_LIMIT_RETRIES = 5
+# Longest wait (in seconds) before a retry: above it, the export stops and
+# tells when to try again, instead of hanging for hours
+MAX_RATE_LIMIT_WAIT = 300
 
 __all__ = [
     'Onshape'
@@ -192,9 +196,13 @@ class Onshape():
 
     @staticmethod
     def _retry_after_seconds(value, retry_count):
+        '''
+        Seconds to wait before the next try: the Retry-After header (a number
+        of seconds or a date), or an increasing delay without a valid one
+        '''
         if value:
             try:
-                return max(0, float(value))
+                return max(0, int(value))
             except ValueError:
                 try:
                     retry_at = email.utils.parsedate_to_datetime(value)
@@ -245,13 +253,14 @@ class Onshape():
             delay = self._retry_after_seconds(
                 res.headers.get('Retry-After'), retry_count
             )
-            if self._logging:
-                utils.log(
-                    'request rate limited; retrying in %s seconds' % delay,
-                    level=1,
-                )
-            time.sleep(delay)
+            if delay > MAX_RATE_LIMIT_WAIT:
+                print(Fore.YELLOW + 'WARNING: Onshape API rate limit reached, try again in %d minutes' % math.ceil(delay / 60) + Style.RESET_ALL)
+                break
+
             retry_count += 1
+            print(Fore.YELLOW + 'WARNING: Onshape API rate limit reached, waiting %d seconds (retry %d/%d)' % (math.ceil(delay), retry_count, MAX_RATE_LIMIT_RETRIES) + Style.RESET_ALL, flush=True)
+            res.close()
+            time.sleep(delay)
 
         if res.status_code == 307:
             location = urlparse(res.headers["Location"])
