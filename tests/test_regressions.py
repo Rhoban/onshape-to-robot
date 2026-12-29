@@ -548,6 +548,74 @@ def test_api_error_exit_code():
     assert error.value.code not in (None, 0)
 
 
+def test_api_retries_after_rate_limit():
+    from onshape_to_robot.onshape_api.onshape import Onshape
+
+    onshape = Onshape.__new__(Onshape)
+    onshape._url, onshape._logging = "https://example.com", False
+    headers = []
+
+    def make_headers(*args, **kwargs):
+        headers.append({})
+        return headers[-1]
+
+    onshape._make_headers = make_headers
+    limited = mock.Mock(status_code=429, headers={"Retry-After": "3"})
+    success = mock.Mock(status_code=200, headers={}, text="ok")
+
+    with (
+        mock.patch("requests.request", side_effect=[limited, success]) as request,
+        mock.patch("onshape_to_robot.onshape_api.onshape.time.sleep") as sleep,
+    ):
+        response = onshape.request("get", "/api/x")
+
+    assert response is success
+    assert request.call_count == 2
+    assert len(headers) == 2
+    sleep.assert_called_once_with(3)
+
+
+@pytest.mark.parametrize(
+    "retry_after, sleeps, message",
+    [
+        ("3", [3] * 5, "waiting 3 seconds (retry 5/5)"),
+        # No valid header: increasing delays
+        (None, [1, 2, 4, 8, 16], "waiting 16 seconds (retry 5/5)"),
+        ("nan", [1, 2, 4, 8, 16], "waiting 16 seconds (retry 5/5)"),
+        # Too long: the export stops at once instead of hanging for hours
+        ("5623", [], "try again in 94 minutes"),
+    ],
+)
+def test_api_rate_limit_persists(capsys, retry_after, sleeps, message):
+    from onshape_to_robot.onshape_api.onshape import Onshape
+
+    onshape = Onshape.__new__(Onshape)
+    onshape._url, onshape._logging = "https://example.com", False
+    onshape._make_headers = lambda *args, **kwargs: {}
+    headers = {} if retry_after is None else {"Retry-After": retry_after}
+    limited = mock.Mock(status_code=429, headers=headers, text="Too many requests.")
+
+    with mock.patch("requests.request", return_value=limited), mock.patch(
+        "onshape_to_robot.onshape_api.onshape.time.sleep"
+    ) as sleep, pytest.raises(SystemExit) as error:
+        onshape.request("get", "/api/x")
+
+    assert error.value.code == 1
+    assert [call.args[0] for call in sleep.call_args_list] == sleeps
+    assert message in capsys.readouterr().out
+
+
+def test_api_rate_limit_date():
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    from onshape_to_robot.onshape_api.onshape import Onshape
+
+    date = datetime.now(timezone.utc) + timedelta(seconds=60)
+    delay = Onshape._retry_after_seconds(format_datetime(date, usegmt=True), 0)
+    assert 55 < delay <= 60
+    assert Onshape._retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT", 0) == 0
+
+
 def test_credentials_in_config_json(tmp_path, monkeypatch):
     from onshape_to_robot.onshape_api.onshape import Onshape
 
