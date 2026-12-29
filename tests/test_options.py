@@ -307,6 +307,13 @@ def test_joint_properties_sdf(tmp_path):
     assert joint.find("axis/dynamics/friction").text == "0.3"
 
 
+def test_mujoco_assets_directory_with_ampersand(tmp_path):
+    directory = "R&D meshes"
+    path = export(tmp_path, "quadruped", "mujoco", assets_directory=directory)
+    assert ET.parse(path).find("compiler").get("meshdir") == directory
+    load_mujoco(path)
+
+
 def test_mujoco_actuator_ctrlrange(tmp_path):
     """A velocity actuator with explicit limits gets them as control range"""
     properties = {"leg1_a": {"type": "velocity", "limits": [-2, 2]}}

@@ -69,7 +69,7 @@ class ExporterMuJoCo(Exporter):
             self.append(f"<!-- Onshape {xml_comment_escape(self.config.printable_version())} -->")
         self.append(f'<mujoco model="{xml_escape(robot.name)}">')
         self.append(
-            f'<compiler angle="radian" meshdir="{self.config.assets_directory}" autolimits="true" />'
+            f'<compiler angle="radian" meshdir="{xml_escape(self.config.assets_directory)}" autolimits="true" />'
         )
 
         # Boilerplate
