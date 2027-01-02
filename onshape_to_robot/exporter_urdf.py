@@ -255,10 +255,13 @@ class ExporterURDF(Exporter):
         if limits:
             self.append(f"<limit {limits}/>")
 
-        if "friction" in joint.properties:
-            self.append(
-                f'<joint_properties friction="{joint.properties["friction"]}"/>'
-            )
+        dynamics = "".join(
+            f'{key}="{joint.properties[key]}" '
+            for key in ("damping", "friction")
+            if key in joint.properties
+        )
+        if dynamics:
+            self.append(f"<dynamics {dynamics}/>")
 
         if len(joint.relations) > 1:
             print(
