@@ -37,6 +37,12 @@ To create a degree of freedom, you should use the ``dof_`` prefix when placing a
 
     You can specify joint limits in Onshape, they will be understood and exported
 
+.. note::
+
+    The word ``continuous`` stays in the joint name: ``dof_wrist_continuous`` results in a joint named
+    ``wrist_continuous``. To remove it, use the :ref:`rename_dofs <rename-dofs>` entry of ``config.json``:
+    ``{"(.*)_continuous": "\\1"}``
+
 Inverting axis orientation
 --------------------------
 
