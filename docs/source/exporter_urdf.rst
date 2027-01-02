@@ -78,7 +78,8 @@ Possible values are:
 
 * ``max_effort``: The maximum effort that can be applied to the joint (added in the ``<joint effort=...>`` tag)
 * ``max_velocity``: The maximum velocity of the joint (added in the ``<joint velocity=...>`` tag)
-* ``friction``: The friction of the joint (added in the ``<joint_properties friction=...>`` tag)
+* ``friction``: The friction of the joint (added in the ``<dynamics friction=...>`` tag)
+* ``damping``: The damping of the joint (added in the ``<dynamics damping=...>`` tag)
 * ``type``: Sets the joint type (changing the ``<joint type="...">`` tag)
 * ``limits``: Override the joint limits, should be a list of two values (min, max)
 

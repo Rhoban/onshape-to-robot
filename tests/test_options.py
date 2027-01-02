@@ -132,14 +132,17 @@ def test_ignore_limits(tmp_path):
 def test_joint_properties_urdf(tmp_path):
     properties = {
         "*": {"max_effort": 20, "max_velocity": 6},
-        "leg1_a": {"limits": [-0.5, 0.5], "friction": 0.3},
+        "leg1_a": {"limits": [-0.5, 0.5], "friction": 0.3, "damping": 0.2},
+        "leg1_b": {"damping": 0.1},
     }
     root = urdf(export(tmp_path, "quadruped", "urdf", joint_properties=properties))
     joints = {joint.get("name"): joint for joint in root.findall("joint")}
     limit = joints["leg1_a"].find("limit")
     assert (limit.get("effort"), limit.get("velocity")) == ("20", "6")
     assert (limit.get("lower"), limit.get("upper")) == ("-0.5", "0.5")
-    assert joints["leg1_a"].find("joint_properties").get("friction") == "0.3"
+    assert joints["leg1_a"].find("dynamics").attrib == {"friction": "0.3", "damping": "0.2"}
+    assert joints["leg1_b"].find("dynamics").attrib == {"damping": "0.1"}
+    assert joints["leg2_a"].find("dynamics") is None
     assert joints["leg2_a"].find("limit").get("effort") == "20"
 
 
