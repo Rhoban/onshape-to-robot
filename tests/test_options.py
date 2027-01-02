@@ -146,6 +146,26 @@ def test_joint_properties_urdf(tmp_path):
     assert joints["leg2_a"].find("limit").get("effort") == "20"
 
 
+@pytest.mark.parametrize("joint_type", ["revolute", "continuous", "prismatic"])
+def test_urdf_friction_and_damping_are_read(tmp_path, joint_type):
+    """
+    The friction was in a tag that doesn't exist in URDF, and was ignored when
+    loading the robot: checks the values read by MuJoCo
+    """
+    mujoco = pytest.importorskip("mujoco")
+    from onshape_to_robot.exporter_urdf import ExporterURDF
+
+    robot = two_links(joint_type)
+    for link in robot.links:
+        link.parts = [part(f"{link.name}_part")]
+    robot.joints[0].properties = {"friction": 0.3, "damping": 0.2}
+
+    xml_text = ExporterURDF(make_config(tmp_path)).build(robot)
+    model = mujoco.MjModel.from_xml_string(xml_text)
+    assert model.dof_frictionloss.tolist() == [0.3]
+    assert model.dof_damping.flatten().tolist() == [0.2]
+
+
 def test_joint_properties_mujoco(tmp_path):
     properties = {
         "leg1_*": {"type": "velocity", "kv": 5, "forcerange": 2},
@@ -309,13 +329,21 @@ def test_rename_dofs_errors(tmp_path, rename, error):
 
 
 def test_joint_properties_sdf(tmp_path):
-    properties = {"leg1_a": {"max_effort": 20, "max_velocity": 6, "friction": 0.3}}
+    properties = {
+        "leg1_a": {
+            "max_effort": 20,
+            "max_velocity": 6,
+            "friction": 0.3,
+            "damping": 0.2,
+        }
+    }
     path = export(tmp_path, "quadruped", "sdf", joint_properties=properties)
     model = ET.parse(path).getroot().find("model")
     joint = next(j for j in model.findall("joint") if j.get("name") == "leg1_a")
     assert joint.find("axis/limit/effort").text == "20"
     assert joint.find("axis/limit/velocity").text == "6"
     assert joint.find("axis/dynamics/friction").text == "0.3"
+    assert joint.find("axis/dynamics/damping").text == "0.2"
 
 
 def test_mujoco_assets_directory_with_ampersand(tmp_path):
